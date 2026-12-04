@@ -764,7 +764,8 @@ class JugearbitreController extends BaseController
 
     public function importerExcel(): ResponseInterface
     {
-        if (!$this->isAdmin()) {
+        // Import complet : administrateur. Mode « 1 JA » (n° de licence fourni) : ouvert aux nominateurs (route `auth`).
+        if (!$this->isAdmin() && trim((string) $this->request->getPost('licence')) === '') {
             return $this->response->setJSON(['ok' => false, 'msg' => 'Accès refusé']);
         }
 
@@ -779,6 +780,12 @@ class JugearbitreController extends BaseController
         }
 
         set_time_limit(180);
+
+        // Mode « 1 JA » : n° de licence demandé → seule la ligne de ce JA est retenue (aucune écriture ici).
+        $licenceCible = trim((string) $this->request->getPost('licence'));
+        if ($licenceCible !== '' && !ctype_digit($licenceCible)) {
+            return $this->response->setJSON(['ok' => false, 'msg' => 'N° de licence invalide.']);
+        }
 
         $handle = fopen($file->getTempName(), 'r');
         if ($handle === false) {
@@ -823,6 +830,9 @@ class JugearbitreController extends BaseController
             }
 
             $idJA         = trim((string) ($ligne[$col['N° Licence']] ?? ''));
+            if ($licenceCible !== '' && (int) $idJA !== (int) $licenceCible) {
+                continue;
+            }
             $nom          = trim((string) ($ligne[$col['Nom']] ?? ''));
             $prenom       = trim((string) ($ligne[$col['Prénom']] ?? ''));
             $idClub       = trim((string) ($ligne[$col['N° club']] ?? ''));
@@ -921,6 +931,31 @@ class JugearbitreController extends BaseController
             $parJa[$cle] = $base;
         }
         $lignes = array_values($parJa);
+
+        // Mode « 1 JA » par un non-administrateur : le département du club où le JA est licencié
+        // (chiffres 3-4 du N° club) doit faire partie de ses départements autorisés.
+        if ($licenceCible !== '' && !$this->isAdmin() && $lignes) {
+            $autorises = array_map(
+                static fn ($d) => str_pad((string) $d, 2, '0', STR_PAD_LEFT),
+                getDepartementsAutorises($_SESSION['utilisateur']['id_departement'] ?? null)
+            );
+            $deptClub = (string) ($lignes[0]['id_club'] ?? '') !== '' ? substr((string) $lignes[0]['id_club'], 2, 2) : '';
+            if ($deptClub === '' || !in_array($deptClub, $autorises, true)) {
+                return $this->response->setJSON(['ok' => false, 'msg' => $deptClub === ''
+                    ? "Ce JA n'a pas de club dans le fichier : ajout réservé à un administrateur."
+                    : "Le club de ce JA est dans le département $deptClub, hors de votre périmètre."]);
+            }
+        }
+
+        // Mode « 1 JA » : indique si la fiche existe déjà en base (mise à jour) ou sera créée.
+        if ($licenceCible !== '') {
+            $stmtExiste = $pdo->prepare('SELECT 1 FROM ja WHERE Id_JA = ?');
+            foreach ($lignes as &$l) {
+                $stmtExiste->execute([$l['id']]);
+                $l['existant'] = (bool) $stmtExiste->fetchColumn();
+            }
+            unset($l);
+        }
 
         return $this->response->setJSON(['ok' => true, 'data' => $lignes, 'count' => count($lignes), 'clubs_crees' => $clubsCrees]);
     }

@@ -230,6 +230,33 @@
 <input type="file" id="file-input" accept=".csv,.txt" style="display:none">
 <input type="file" id="file-input-ebp" accept=".csv,text/csv" style="display:none">
 
+<!-- Ajouter 1 JA depuis le fichier 102 : saisie du n° de licence, puis confirmation -->
+<div class="modal fade" id="modal-un-ja" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title"><i class="bi bi-person-plus me-1"></i>Ajouter 1 JA depuis le fichier FFTT (102_*.csv)</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+      </div>
+      <div class="modal-body">
+        <div id="un-etape-saisie">
+          <label for="un-licence" class="form-label fw-semibold small">N° de licence du JA</label>
+          <input type="text" class="form-control mb-2" id="un-licence" inputmode="numeric" maxlength="12" autocomplete="off">
+          <label for="un-fichier" class="form-label fw-semibold small">Fichier 102_*.csv</label>
+          <input type="file" class="form-control" id="un-fichier" accept=".csv,.txt">
+        </div>
+        <div id="un-etape-confirm" style="display:none"></div>
+        <div id="un-msg" class="small mt-2"></div>
+      </div>
+      <div class="modal-footer py-2">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Annuler</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-un-chercher"><i class="bi bi-search me-1"></i>Rechercher</button>
+        <button type="button" class="btn btn-success btn-sm" id="btn-un-confirmer" style="display:none"><i class="bi bi-check-lg me-1"></i>Confirmer l'ajout</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Spinner -->
 <?= view('partials/spinner_overlay') ?>
 
@@ -251,6 +278,9 @@
             </button>
             <hr class="drop-sep">
             <?php endif; ?>
+            <button class="drop-item" id="btn-importer-un">
+                <i class="bi bi-person-plus"></i>Ajouter 1 JA depuis fichier FFTT (102_*.csv)
+            </button>
             <button class="drop-item" id="btn-import-ebp">
                 <i class="bi bi-file-earmark-text"></i>Importer numéros de compte EBP (CSV)
             </button>
@@ -1845,8 +1875,90 @@ $('#btn-importer').on('click', function () {
     // son propre fichier local et le transmet directement à cette fenêtre.
     window.importerFichier102 = importerFichier102;
 }());
+
 <?php endif; ?>
 
+// ── Ajouter 1 JA depuis le fichier 102 : n° de licence → recherche → confirmation ──
+(function () {
+    let modal = null, ligneUn = null;
+    const getModal = () => modal || (modal = new bootstrap.Modal(document.getElementById('modal-un-ja')));
+    const msg = (h, cls) => $('#un-msg').attr('class', 'small mt-2 ' + (cls || '')).html(h);
+
+    function etapeSaisie() {
+        ligneUn = null;
+        $('#un-etape-saisie, #btn-un-chercher').show();
+        $('#un-etape-confirm, #btn-un-confirmer').hide();
+        msg('');
+    }
+
+    $('#btn-importer-un').on('click', function () {
+        $('#un-licence').val(''); $('#un-fichier').val('');
+        etapeSaisie();
+        getModal().show();
+        setTimeout(() => $('#un-licence').trigger('focus'), 300);
+    });
+
+    $('#btn-un-chercher').on('click', function () {
+        const licence = $.trim($('#un-licence').val());
+        const file    = $('#un-fichier')[0].files[0];
+        if (!/^\d+$/.test(licence)) { msg('Saisissez un n° de licence (chiffres uniquement).', 'text-danger'); return; }
+        if (!file) { msg('Sélectionnez le fichier 102_*.csv.', 'text-danger'); return; }
+
+        const fd = new FormData();
+        fd.append('fichier', file);
+        fd.append('licence', licence);
+        spinner(true);
+        $.ajax({ url: `${JUGEARBITRE_BASE}/import-excel`, type: 'POST', data: fd, processData: false, contentType: false, dataType: 'json' })
+            .done(function (res) {
+                spinner(false);
+                if (!res.ok) { msg(escHtml(res.msg), 'text-danger'); return; }
+                if (!res.data.length) {
+                    msg(`Licence <strong>${escHtml(licence)}</strong> introuvable dans le fichier (ou grade autre que JA1, JA2, JA3, JAN, JAI).`, 'text-danger');
+                    return;
+                }
+                ligneUn = res.data[0];
+                const l = ligneUn;
+                const grades = ['ja1', 'ja2', 'ja3', 'jan', 'jai'].filter(g => l[g] !== undefined).map(g => g.toUpperCase() + (+l[g] ? ' (actif)' : ' (inactif)')).join(', ');
+                const ligne = (lib, val) => `<tr><th class="fw-semibold text-nowrap pe-3">${lib}</th><td>${val ? escHtml(val) : '<span class="text-muted">—</span>'}</td></tr>`;
+                $('#un-etape-confirm').html(
+                    `<p class="mb-2">${l.existant
+                        ? '<span class="badge bg-warning text-dark">JA déjà en base : mise à jour</span>'
+                        : '<span class="badge bg-success">Nouveau JA</span>'}</p>
+                    <table class="table table-sm mb-0"><tbody>`
+                    + ligne('N° licence', String(l.id)) + ligne('Nom', l.nom) + ligne('Prénom', l.prenom)
+                    + ligne('Grade', l.grade) + ligne('Qualification', grades)
+                    + ligne('Club', (l.id_club || '') + (l.nom_club ? ' — ' + l.nom_club : ''))
+                    + ligne('Code postal / Ville', ((l.cp || '') + ' ' + (l.ville || '')).trim())
+                    + ligne('Email', l.email) + ligne('Téléphone', l.telephone)
+                    + ligne('Date de validation', l.date_validation_fftt)
+                    + '</tbody></table>');
+                $('#un-etape-saisie, #btn-un-chercher').hide();
+                $('#un-etape-confirm, #btn-un-confirmer').show();
+                msg('Confirmer l\'enregistrement de ce JA ?', 'fw-semibold');
+            })
+            .fail(() => { spinner(false); msg('Erreur réseau.', 'text-danger'); });
+    });
+
+    $('#btn-un-confirmer').on('click', function () {
+        if (!ligneUn) return;
+        const l = Object.assign({}, ligneUn, { id_laposte: null });
+        delete l.existant;
+        spinner(true);
+        const enregistrer = function () {
+            $.post(`${JUGEARBITRE_BASE}/maj-bdd`, { lignes: JSON.stringify([l]) }, function (res) {
+                spinner(false);
+                getModal().hide();
+                nijacToast(res.msg || (res.ok ? 'JA enregistré.' : 'Échec de l\'enregistrement.'), res.ok ? 'success' : 'danger');
+                if (res.ok) chargerListe();
+            }, 'json').fail(() => { spinner(false); msg('Erreur réseau.', 'text-danger'); });
+        };
+        if (!l.cp && !l.ville) { enregistrer(); return; }
+        $.post(`${LAPOSTE_BASE}/recherche-laposte`, { cp: l.cp, ville: l.ville }, function (r) {
+            if (r.ok && !r.multi) { l.id_laposte = r.id_laposte; l.cp = r.cp; l.ville = r.ville; }
+            enregistrer();
+        }, 'json').fail(enregistrer);
+    });
+}());
 // ── Init ──────────────────────────────────────────────────────────────────────
 $(function () { chargerListe(); });
 </script>

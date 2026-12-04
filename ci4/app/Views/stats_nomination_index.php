@@ -188,6 +188,18 @@ details.club-accent { border-left-color:#e65100; } .club-accent .sect-ico { back
         <div class="sect-body" id="ja-sans-body"></div>
         </details>
 
+        <details class="sect-btn ja-accent">
+        <summary class="sect-head">
+            <span class="sect-ico"><i class="bi bi-receipt"></i></span>
+            <span class="sect-txt">
+                <span class="sect-titre">JA en défiscalisation <span class="badge bg-secondary" id="nb-ja-defisc"></span></span>
+                <span class="sect-desc">JA de la ligue ayant demandé la défiscalisation (carte grise, attestation, péage, km), par département</span>
+            </span>
+            <i class="bi bi-chevron-right sect-chev"></i>
+        </summary>
+        <div class="sect-body" id="ja-defisc-body"></div>
+        </details>
+
         <details class="sect-btn club-accent">
         <summary class="sect-head">
             <span class="sect-ico"><i class="bi bi-building"></i></span>
@@ -432,6 +444,14 @@ function rendu(res) {
         j => `<tr><td>${escHtml(j.Id_JA)}</td><td>${escHtml(j.Prenom)}</td><td>${escHtml(j.Nom)}</td></tr>`,
         '<p class="text-muted mb-0">Tous les JA actifs de la ligue ont au moins une nomination.</p>'));
     $('#nb-ja-sans').text(jaSans.length);
+
+    // Cartouche « JA en défiscalisation » (licence, prénom, nom, puissance fiscale, véhicule électrique)
+    const jaDefisc = res.jaDefisc || [];
+    $('#ja-defisc-body').html(sectionsParDept(jaDefisc, 'defisc',
+        '<th>N° licence</th><th>Prénom</th><th>Nom</th><th style="text-align:right">Puissance fiscale</th><th>Véhicule électrique</th><th>Carte grise</th><th>Attestation signée</th><th style="text-align:right">Péage</th><th style="text-align:right">Km</th>',
+        j => `<tr><td>${escHtml(j.Id_JA)}</td><td>${escHtml(j.Prenom)}</td><td>${escHtml(j.Nom)}</td><td class="nb">${j.PuissanceFiscale === null ? '<span class="text-muted">non renseignée</span>' : escHtml(j.PuissanceFiscale) + ' CV'}</td><td>${parseInt(j.VehiculeElectrique) === 1 ? 'Oui' : 'Non'}</td><td>${+j.CarteGrise ? 'Déposée' : '<span class="text-muted">—</span>'}</td><td>${+j.Attestation ? 'Signée' : '<span class="text-muted">—</span>'}</td><td class="nb">${(+j.Peage).toFixed(2).replace('.', ',')} €</td><td class="nb">${escHtml(j.Kilometre)} km</td></tr>`,
+        '<p class="text-muted mb-0">Aucun JA n’a demandé la défiscalisation.</p>'));
+    $('#nb-ja-defisc').text(jaDefisc.length);
 
     // Cartouche restauré « Clubs avec équipes en régionale » — nominations faites par les JA du club / nombre à effectuer
     $('#reg-coef-nat').text('× ' + (res.coefNat ?? ''));

@@ -112,6 +112,35 @@ class StatsNominationController extends BaseController
             $stmt->execute($deptsLigue);
             $jaSans = $stmt->fetchAll();
 
+            // Cartouche « JA en défiscalisation » : JA de la ligue ayant demandé la défiscalisation
+            // (ja.Defiscalisation = 1, EJA3 / ED51, ou au moins une nomination marquée Defiscalisation = 1 comme ED51),
+            // avec puissance fiscale, véhicule électrique, carte grise / attestation déposées (_Defiscalisation/)
+            // et cumul péages / km de leurs nominations (arbitrage CRA, saison en cours).
+            $stmt = $pdo->prepare("
+                SELECT ja.Id_JA, ja.Nom, ja.Prenom, ja.CodeDept, ja.PuissanceFiscale, ja.VehiculeElectrique,
+                       COALESCE(SUM(CASE WHEN r.ArbitrageCRA = 1 THEN n.Peage     END), 0) AS Peage,
+                       COALESCE(SUM(CASE WHEN r.ArbitrageCRA = 1 THEN n.Kilometre END), 0) AS Kilometre
+                FROM ja
+                LEFT JOIN disponible d ON d.Id_JA = ja.Id_JA
+                LEFT JOIN nomination n ON n.Id_Disponible = d.Id_Disponible
+                LEFT JOIN rencontre  r ON r.Id_Rencontre  = n.Id_Rencontre
+                WHERE ja.CodeDept IN ($phLigue)
+                  AND (ja.Defiscalisation = 1
+                       OR EXISTS (SELECT 1 FROM disponible d2
+                                  JOIN nomination n2 ON n2.Id_Disponible = d2.Id_Disponible AND n2.Defiscalisation = 1
+                                  WHERE d2.Id_JA = ja.Id_JA))
+                GROUP BY ja.Id_JA, ja.Nom, ja.Prenom, ja.CodeDept, ja.PuissanceFiscale, ja.VehiculeElectrique
+                ORDER BY ja.CodeDept, ja.Nom, ja.Prenom
+            ");
+            $stmt->execute($deptsLigue);
+            $jaDefisc = $stmt->fetchAll();
+            $dirDefisc = __DIR__ . '/../../../_Defiscalisation';
+            foreach ($jaDefisc as &$jd) {
+                $jd['Attestation'] = is_file($dirDefisc . '/' . (int) $jd['Id_JA'] . '.pdf') ? 1 : 0;
+                $jd['CarteGrise']  = glob($dirDefisc . '/' . (int) $jd['Id_JA'] . '_cg.*') ? 1 : 0;
+            }
+            unset($jd);
+
             // Cartouche « Prestations par club » : tous les clubs du périmètre (y compris
             // sans équipe ni JA), prestations dues = nb équipes nationales × nombre_arbitrage_national
             //                                      + nb équipes régionales × nombre_arbitrage_regional
@@ -221,6 +250,7 @@ class StatsNominationController extends BaseController
                 'rencontres' => $rencontres,
                 'compteurs'  => $compteurs,
                 'jaSans'     => $jaSans,
+                'jaDefisc'   => $jaDefisc,
                 'nomsDept'   => (object) $nomsDeptPad,
                 'clubsRegionale' => $clubsRegionale,
                 'clubs'      => $clubs,
