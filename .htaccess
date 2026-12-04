@@ -22,6 +22,17 @@ php_value max_input_time 300
     </IfModule>
 </FilesMatch>
 
+# ── Page 403 personnalisée ───────────────────────────────────────────────────
+# Pour les refus décidés par Apache lui-même (.env, SQL/, logs/, Importation/, _Peage/...
+# via [F]) : page statique autonome (CSS + bandeau en ligne, aucun chemin relatif). Le chemin
+# ErrorDocument part de la racine du site : "nijac" (vhost WAMP) = racine, production = /nijac/.
+<If "%{HTTP_HOST} == 'nijac'">
+    ErrorDocument 403 /erreur-403.html
+</If>
+<Else>
+    ErrorDocument 403 /nijac/erreur-403.html
+</Else>
+
 # ── En-têtes de sécurité ─────────────────────────────────────────────────────
 # Anti-clickjacking : aucune page NIJAC ne peut être affichée dans un cadre
 # (iframe) d'un autre site (X-Frame-Options pour les anciens navigateurs,
