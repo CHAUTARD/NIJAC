@@ -93,14 +93,27 @@ class ComptaController extends BaseController
                        FROM nomination n
                        JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
                        JOIN rencontre r ON r.Id_Rencontre = n.Id_Rencontre AND r.ArbitrageCRA = 1
-                      WHERE d.Id_JA = j.Id_JA) AS KmTotal
+                      WHERE d.Id_JA = j.Id_JA) AS KmTotal,
+                    (SELECT COALESCE(SUM(n.Peage), 0)
+                       FROM nomination n
+                       JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
+                       JOIN rencontre r ON r.Id_Rencontre = n.Id_Rencontre AND r.ArbitrageCRA = 1
+                      WHERE d.Id_JA = j.Id_JA) AS PeageTotal
                 FROM ja j
                 WHERE $where
                 ORDER BY j.Nom, j.Prenom
             ");
             $stmt->execute($params);
 
-            return $this->response->setJSON(['ok' => true, 'data' => $stmt->fetchAll(\PDO::FETCH_ASSOC)]);
+            // Total dû pour les nominations CRA = péages + km × taux (clé `frais_kilometrique`)
+            $tauxKm = (float) getConfig('frais_kilometrique', '0.30');
+            $data   = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            foreach ($data as &$r) {
+                $r['TotalDu'] = round((float) $r['PeageTotal'] + (float) $r['KmTotal'] * $tauxKm, 2);
+            }
+            unset($r);
+
+            return $this->response->setJSON(['ok' => true, 'data' => $data]);
         });
     }
 

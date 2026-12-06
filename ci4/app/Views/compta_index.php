@@ -138,7 +138,7 @@
                     <button type="button" class="drop-item" data-action="export-defisc" title="Exporter « n° EBP ; NOM Prénom » — JA défiscalisés avec kilométrage > 0">
                         <i class="bi bi-download"></i>Exporter Défisc. CSV
                     </button>
-                    <button type="button" class="drop-item" data-action="export-sans-compte" title="Exporter les JA actifs du périmètre sans n° de compte EBP">
+                    <button type="button" class="drop-item" data-action="export-sans-compte" title="Exporter les JA actifs du périmètre sans n° de compte EBP et avec un total dû">
                         <i class="bi bi-download"></i>Exporter les JA sans compte EBP (CSV)
                     </button>
                 </div>
@@ -191,6 +191,7 @@
                         <th class="col-sort" data-col="1">Prénom <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:110px" data-col="2" title="Qualifications JA actives : 1, 2, 3, N, I">JA(1,2,3,N,I) <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:70px" data-col="3" title="Défiscalisation demandée">Défisc. <span class="sort-icon">↕</span></th>
+                        <th class="col-sort" style="width:95px" data-col="9" title="Péages + kilomètres × taux kilométrique, nominations CRA">Total dû <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:95px" data-col="4" title="Total des kilomètres arbitrés">Km total <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:55px" data-col="5" title="Puissance fiscale (CV)">CV <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:85px" data-col="6">Énergie <span class="sort-icon">↕</span></th>
@@ -198,7 +199,7 @@
                     </tr>
                 </thead>
                 <tbody id="tbody-liste">
-                    <tr><td colspan="9" class="text-center text-muted py-3">Chargement…</td></tr>
+                    <tr><td colspan="10" class="text-center text-muted py-3">Chargement…</td></tr>
                 </tbody>
             </table>
         </div>
@@ -265,6 +266,9 @@ const sortState = { col: null, asc: true };
 function setStatus(msg, ok = true) {
     $('#form-status').text(msg).removeClass('text-danger text-success').addClass(ok ? 'text-success' : 'text-danger');
 }
+function fmtEuro(v) {
+    return (parseFloat(v) || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+}
 function fmtKm(v) {
     return (parseFloat(v) || 0).toLocaleString('fr-FR');
 }
@@ -308,6 +312,7 @@ function valeurTri(l, col) {
         case 6:  return def ? energie(l) : '';
         case 7:  return String(l.NumCompteEBP ?? '');
         case 8:  return parseInt(l.Id_JA, 10) || 0;
+        case 9:  return parseFloat(l.TotalDu) || 0;
         default: return '';
     }
 }
@@ -344,7 +349,7 @@ function renderListe() {
     $('#lbl-count').text(`${affichees.length} / ${lignes.length}`);
 
     if (!affichees.length) {
-        $body.append('<tr><td colspan="9" class="text-center text-muted py-3">Aucun JA.</td></tr>');
+        $body.append('<tr><td colspan="10" class="text-center text-muted py-3">Aucun JA.</td></tr>');
         return;
     }
 
@@ -366,6 +371,7 @@ function renderListe() {
             $('<td>').addClass('col-center').html(def
                 ? '<span class="badge-actif">Oui</span>'
                 : '<span class="badge-inactif">Non</span>'),
+            $('<td>').addClass('col-num').text(+l.TotalDu ? fmtEuro(l.TotalDu) : ''),
             $('<td>').addClass('col-num').text(def ? fmtKm(l.KmTotal) : ''),
             $('<td>').addClass('col-center').text(def ? (l.PuissanceFiscale ?? '') : ''),
             $('<td>').addClass('col-center').text(def ? energie(l) : ''),
@@ -461,8 +467,8 @@ function exporterDefiscCsv() {
 
 // ── Export CSV des JA sans compte EBP (liste déjà chargée, tous départements du périmètre) ──
 function exporterSansCompteCsv() {
-    const sans = lignes.filter(l => String(l.NumCompteEBP ?? '') === '' && niveauxJa(l) !== '');   // actif = au moins une qualification JA
-    if (!sans.length) { toast('Aucun JA actif sans compte EBP.', false); return; }
+    const sans = lignes.filter(l => String(l.NumCompteEBP ?? '') === '' && niveauxJa(l) !== '' && +l.TotalDu > 0);   // actif (au moins une qualification JA) et total dû
+    if (!sans.length) { toast('Aucun JA actif sans compte EBP avec un total dû.', false); return; }
     const cel = v => '"' + String(v ?? '').replace(/"/g, '""').replace(/^([=+\-@])/, "'$1") + '"';
     const csv = ['﻿N° licence;Nom;Prénom']
         .concat(sans.map(l => [l.Id_JA, l.Nom, l.Prenom].map(cel).join(';')))
