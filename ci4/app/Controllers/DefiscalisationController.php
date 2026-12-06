@@ -160,7 +160,7 @@ class DefiscalisationController extends BaseController
      * qu'ils renseignent la puissance et la motorisation de leur véhicule via le
      * lien de l'attestation (ED53). Les cases des lignes sans puissance fiscale
      * sont pré-cochées côté client, mais le défiscalisateur peut ajuster la
-     * sélection. Filtre serveur : JA1=1, Defiscalisation=1, email présent. Un
+     * sélection. Filtre serveur : Defiscalisation=1 (ou mission défiscalisée), email présent, quelle que soit la qualification JA. Un
      * seul mailer réutilisé (SMTP keep-alive), Reply-To = email du défiscalisateur.
      */
     public function relancerVehicule(): ResponseInterface
@@ -191,7 +191,6 @@ class DefiscalisationController extends BaseController
                 SELECT j.Id_JA, j.Nom, j.Prenom, j.Email
                 FROM ja j
                 WHERE j.Id_JA IN ($in)
-                  AND j.JA1 = 1
                   AND (
                       j.Defiscalisation = 1
                       OR EXISTS (

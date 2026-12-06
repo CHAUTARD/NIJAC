@@ -37,6 +37,19 @@
         }
 
         #ja-list-wrapper { flex: 1; overflow-y: auto; }
+
+        /* Menu « Action » : même rendu que le menu Actions d'EN11 */
+        .win-menu-wrap { position: relative; }
+        .win-menu-btn { display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .75rem; background: #fff; border: 1px solid #c8d4e8; border-radius: 4px; font-size: .83rem; cursor: pointer; white-space: nowrap; color: #212529; user-select: none; }
+        .win-menu-btn:hover, .win-menu-btn.open { background: #ffe9d6; border-color: #e8b98f; }
+        .win-menu-btn i.caret { font-size: .7rem; margin-left: .15rem; }
+        .win-menu-drop { display: none; position: absolute; top: calc(100% + 2px); left: 0; min-width: 260px; background: #fff; border: 1px solid #c8d4e8; border-radius: 4px; box-shadow: 2px 4px 12px rgba(0,0,0,.15); z-index: 9000; padding: .25rem 0; }
+        .win-menu-drop.open { display: block; }
+        .win-menu-drop .drop-titre { padding: .25rem 1rem; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #8a97ab; }
+        .win-menu-drop .drop-item { display: flex; align-items: center; gap: .55rem; padding: .35rem 1rem; font-size: .84rem; color: #212529; cursor: pointer; white-space: nowrap; background: none; border: none; width: 100%; text-align: left; }
+        .win-menu-drop .drop-item:hover { background: #ffe9d6; }
+        .win-menu-drop .drop-item i { font-size: 1rem; width: 1.1rem; text-align: center; }
+        .win-menu-drop .drop-sep { border: none; border-top: 1px solid #dee2e6; margin: .25rem 0; }
         /* Tableau : mêmes couleurs de corps qu'ED51 (zébrage bleu-gris, survol,
            filet de ligne) ; en-tête et pied en orange, comme le reste de l'écran
            (skin nijac-skin-orange : var(--or-700)). */
@@ -57,7 +70,7 @@
         td.col-num { text-align: right; font-variant-numeric: tabular-nums; }
         td.col-center { text-align: center; }
         tr.ja-inactif td { color: #9aa5b8; }
-        /* Pastille JA1 — même rendu que EN11 */
+        /* Pastille JA(1,2,3,N,I) — même rendu que EN11 */
         .badge-actif   { background: #d1fae5; color: #065f46; border-radius: 10px; padding: .1rem .45rem; font-size: .75rem; font-weight: 600; }
         .badge-inactif { background: #fee2e2; color: #991b1b; border-radius: 10px; padding: .1rem .45rem; font-size: .75rem; font-weight: 600; }
 
@@ -110,12 +123,26 @@
 
     <div id="panel-liste">
         <div id="menu-strip">
-            <button type="button" class="btn btn-sm btn-light" id="btn-importer-csv" title="Importer une balance EBP (.csv)">
-                <i class="bi bi-upload me-1"></i>Importer CSV
-            </button>
-            <button type="button" class="btn btn-sm btn-light" id="btn-exporter-csv" title="Exporter « n° EBP ; NOM Prénom » — JA défiscalisés avec kilométrage > 0">
-                <i class="bi bi-download me-1"></i>Exporter CSV
-            </button>
+            <div class="win-menu-wrap">
+                <button type="button" class="win-menu-btn" id="win-menu-trigger">
+                    <i class="bi bi-grid-3x3-gap-fill"></i>Action
+                    <i class="bi bi-chevron-down caret"></i>
+                </button>
+                <div class="win-menu-drop" id="win-menu-drop">
+                    <div class="drop-titre">Importations</div>
+                    <button type="button" class="drop-item" data-action="import-ebp" title="Importer une balance EBP (.csv)">
+                        <i class="bi bi-upload"></i>Importer CSV (balance EBP)
+                    </button>
+                    <hr class="drop-sep">
+                    <div class="drop-titre">Exportations</div>
+                    <button type="button" class="drop-item" data-action="export-defisc" title="Exporter « n° EBP ; NOM Prénom » — JA défiscalisés avec kilométrage > 0">
+                        <i class="bi bi-download"></i>Exporter Défisc. CSV
+                    </button>
+                    <button type="button" class="drop-item" data-action="export-sans-compte" title="Exporter les JA actifs du périmètre sans n° de compte EBP">
+                        <i class="bi bi-download"></i>Exporter les JA sans compte EBP (CSV)
+                    </button>
+                </div>
+            </div>
 
             <span class="combo-field">
                 <label for="sel-compte">Compte EBP</label>
@@ -134,7 +161,7 @@
                 </select>
             </span>
             <span class="combo-field">
-                <label for="sel-actif">JA1</label>
+                <label for="sel-actif">JA(1,2,3,N,I)</label>
                 <select id="sel-actif">
                     <option value="" selected>Tous</option>
                     <option value="1">Oui</option>
@@ -162,7 +189,7 @@
                         <th class="col-sort th-pk" style="width:110px" data-col="8" title="Numéro de licence FFTT (= Id JA)">N° de licence <span class="sort-icon">↕</span></th>
                         <th class="col-sort" data-col="0">Nom <span class="sort-icon">↕</span></th>
                         <th class="col-sort" data-col="1">Prénom <span class="sort-icon">↕</span></th>
-                        <th class="col-sort" style="width:55px" data-col="2">JA1 <span class="sort-icon">↕</span></th>
+                        <th class="col-sort" style="width:110px" data-col="2" title="Qualifications JA actives : 1, 2, 3, N, I">JA(1,2,3,N,I) <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:70px" data-col="3" title="Défiscalisation demandée">Défisc. <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:95px" data-col="4" title="Total des kilomètres arbitrés">Km total <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:55px" data-col="5" title="Puissance fiscale (CV)">CV <span class="sort-icon">↕</span></th>
@@ -196,7 +223,7 @@
                     <div class="form-readonly" id="txt-prenom"></div>
                 </div>
                 <div class="col-auto">
-                    <span class="form-label d-block">JA1</span>
+                    <span class="form-label d-block">JA(1,2,3,N,I)</span>
                     <div class="form-readonly" id="txt-actif"></div>
                 </div>
             </div>
@@ -256,19 +283,25 @@ function lignesFiltrees() {
         if (fCompte === 'sans' && aCompte) return false;
         if (fCompte === 'avec' && !aCompte) return false;
         if (fDefisc !== '' && String(+l.Defiscalisation) !== fDefisc) return false;
-        if (fActif !== '' && String(+l.JA1) !== fActif) return false;
+        if (fActif !== '' && String(+!!niveauxJa(l)) !== fActif) return false;
         if (term && !`${l.Nom ?? ''} ${l.Prenom ?? ''}`.toLowerCase().includes(term)) return false;
         return true;
     });
 }
 
 // Valeur de tri d'une ligne pour la colonne demandée (Km / CV numériques).
+// Qualifications JA actives, ex. « 1, 3, N » ; vide = aucune.
+function niveauxJa(l) {
+    return [['JA1', '1'], ['JA2', '2'], ['JA3', '3'], ['JAN', 'N'], ['JAI', 'I']]
+        .filter(([c]) => +l[c]).map(([, n]) => n).join(', ');
+}
+
 function valeurTri(l, col) {
     const def = +l.Defiscalisation === 1;
     switch (col) {
         case 0:  return (l.Nom ?? '').toLowerCase();
         case 1:  return (l.Prenom ?? '').toLowerCase();
-        case 2:  return +l.JA1 ? 'oui' : 'non';
+        case 2:  return niveauxJa(l);
         case 3:  return def ? 'oui' : 'non';
         case 4:  return def ? (parseFloat(l.KmTotal) || 0) : -1;
         case 5:  return def ? (parseInt(l.PuissanceFiscale, 10) || 0) : -1;
@@ -321,14 +354,14 @@ function renderListe() {
         const energieManquante = l.VehiculeElectrique == null || l.VehiculeElectrique === '';
         const aRelancer = def && (parseFloat(l.KmTotal) || 0) > 0 && (cvManquant || energieManquante);
         $('<tr>').attr('data-id', l.Id_JA)
-            .toggleClass('ja-inactif', !+l.JA1)
+            .toggleClass('ja-inactif', !niveauxJa(l))
             .toggleClass('ja-defisc-incomplet', aRelancer)
             .append(
             $('<td>').addClass('col-num').text(l.Id_JA),
             $('<td>').text(l.Nom ?? ''),
             $('<td>').text(l.Prenom ?? ''),
-            $('<td>').addClass('col-center').html(+l.JA1
-                ? '<span class="badge-actif">Oui</span>'
+            $('<td>').addClass('col-center').html(niveauxJa(l)
+                ? `<span class="badge-actif">${niveauxJa(l)}</span>`
                 : '<span class="badge-inactif">Non</span>'),
             $('<td>').addClass('col-center').html(def
                 ? '<span class="badge-actif">Oui</span>'
@@ -359,7 +392,7 @@ function selectionnerLigne($tr) {
     $('#txt-licence').text(l.Id_JA ?? '');
     $('#txt-nom').text(l.Nom ?? '');
     $('#txt-prenom').text(l.Prenom ?? '');
-    $('#txt-actif').text(+l.JA1 ? 'Oui' : 'Non');
+    $('#txt-actif').text(niveauxJa(l) || 'Non');
     if (+l.Defiscalisation === 1) {
         const cv = l.PuissanceFiscale ? `${l.PuissanceFiscale} CV` : 'CV non renseigné';
         $('#txt-defisc').text(`${cv} · ${(+l.VehiculeElectrique ? 'électrique' : 'thermique')} · ${fmtKm(l.KmTotal)} km cumulés`);
@@ -411,7 +444,7 @@ $('#btn-reset-filtres').on('click', function () {
 });
 
 // ── Export CSV « n° EBP ; Nom + Prénom » ─────────────────────────────────────
-$('#btn-exporter-csv').on('click', function () {
+function exporterDefiscCsv() {
     $.get(`${COMPTA_BASE}/export-csv`)
         .done(function (res) {
             if (!res.ok) { toast(res.msg || 'Erreur.', false); return; }
@@ -424,11 +457,37 @@ $('#btn-exporter-csv').on('click', function () {
             toast('Export téléchargé.');
         })
         .fail(() => toast('Erreur réseau.', false));
+}
+
+// ── Export CSV des JA sans compte EBP (liste déjà chargée, tous départements du périmètre) ──
+function exporterSansCompteCsv() {
+    const sans = lignes.filter(l => String(l.NumCompteEBP ?? '') === '' && niveauxJa(l) !== '');   // actif = au moins une qualification JA
+    if (!sans.length) { toast('Aucun JA actif sans compte EBP.', false); return; }
+    const cel = v => '"' + String(v ?? '').replace(/"/g, '""').replace(/^([=+\-@])/, "'$1") + '"';
+    const csv = ['﻿N° licence;Nom;Prénom']
+        .concat(sans.map(l => [l.Id_JA, l.Nom, l.Prenom].map(cel).join(';')))
+        .join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const a   = document.createElement('a');
+    a.href = url; a.download = 'ja_sans_compte_ebp.csv'; a.click();
+    URL.revokeObjectURL(url);
+    toast(`${sans.length} JA exporté(s).`);
+}
+
+// ── Menu Action : un clic sur une entrée lance l'action et referme le menu ──
+$('#win-menu-trigger').on('click', function (e) {
+    e.stopPropagation();
+    $(this).toggleClass('open', $('#win-menu-drop').toggleClass('open').hasClass('open'));
+});
+$(document).on('click', function () { $('#win-menu-drop').removeClass('open'); $('#win-menu-trigger').removeClass('open'); });
+$('#win-menu-drop').on('click', '.drop-item', function () {
+    const v = this.dataset.action;
+    if (v === 'import-ebp')              $('#file-input-csv').val('').trigger('click');
+    else if (v === 'export-defisc')      exporterDefiscCsv();
+    else if (v === 'export-sans-compte') exporterSansCompteCsv();
 });
 
 // ── Import d'une balance EBP (.csv) ──────────────────────────────────────────
-$('#btn-importer-csv').on('click', () => $('#file-input-csv').val('').trigger('click'));
-
 $('#file-input-csv').on('change', function () {
     const file = this.files[0];
     if (!file) return;
