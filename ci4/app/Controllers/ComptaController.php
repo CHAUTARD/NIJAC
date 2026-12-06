@@ -32,23 +32,6 @@ class ComptaController extends BaseController
         }
     }
 
-    /**
-     * Départements autorisés de l'utilisateur + placeholders nommés pour un
-     * "CodeDept IN (...)". Retourne [codes[], ":d0,:d1,...", [':d0'=>..., ...]].
-     */
-    private function deptScope(): array
-    {
-        $u     = $_SESSION['utilisateur'] ?? [];
-        $depts = getDepartementsAutorises($u['id_departement'] ?? null);
-        $named = [];
-        $params = [];
-        foreach (array_values($depts) as $i => $d) {
-            $named[]           = ':d' . $i;
-            $params[':d' . $i] = $d;
-        }
-        return [$depts, implode(',', $named), $params];
-    }
-
     /** Normalise un « NOM Prénom » pour comparaison : sans accents, majuscules,
      *  tout séparateur → espace simple. */
     private function normNom(string $s): string
@@ -74,12 +57,8 @@ class ComptaController extends BaseController
     {
         return $this->tryJson(function () {
             $pdo = getPDO();
-            [$depts, $ph, $params] = $this->deptScope();
-            if (!$depts) {
-                return $this->response->setJSON(['ok' => true, 'data' => []]);
-            }
 
-            $where = "j.CodeDept IN ($ph)";
+            $where = '1 = 1';   // tous les JA, sans tenir compte du département
             if ($this->request->getGet('tous') !== '1') {
                 $where .= " AND (j.NumCompteEBP IS NULL OR j.NumCompteEBP = '')";
             }
@@ -103,7 +82,7 @@ class ComptaController extends BaseController
                 WHERE $where
                 ORDER BY j.Nom, j.Prenom
             ");
-            $stmt->execute($params);
+            $stmt->execute();
 
             // Total dû pour les nominations CRA = péages + km × taux (clé `frais_kilometrique`)
             $tauxKm = (float) getConfig('frais_kilometrique', '0.30');
@@ -124,10 +103,6 @@ class ComptaController extends BaseController
     {
         return $this->tryJson(function () {
             $pdo = getPDO();
-            [$depts, $ph, $params] = $this->deptScope();
-            if (!$depts) {
-                return $this->response->setJSON(['ok' => false, 'msg' => 'Aucun département autorisé.']);
-            }
 
             $idJa      = (int) $this->request->getPost('id_ja');
             $numCompte = trim($this->request->getPost('num_compte') ?? '');
@@ -138,8 +113,8 @@ class ComptaController extends BaseController
                 return $this->response->setJSON(['ok' => false, 'msg' => 'Numéro de compte trop long (20 caractères max).']);
             }
 
-            $stmt = $pdo->prepare("UPDATE ja SET NumCompteEBP = :n WHERE Id_JA = :id AND CodeDept IN ($ph)");
-            $stmt->execute(array_merge([':n' => ($numCompte === '' ? null : $numCompte), ':id' => $idJa], $params));
+            $stmt = $pdo->prepare("UPDATE ja SET NumCompteEBP = :n WHERE Id_JA = :id");
+            $stmt->execute([':n' => ($numCompte === '' ? null : $numCompte), ':id' => $idJa]);
 
             return $this->response->setJSON([
                 'ok'  => true,
@@ -157,10 +132,6 @@ class ComptaController extends BaseController
     {
         return $this->tryJson(function () {
             $pdo = getPDO();
-            [$depts, $ph, $params] = $this->deptScope();
-            if (!$depts) {
-                return $this->response->setJSON(['ok' => false, 'msg' => 'Aucun département autorisé.']);
-            }
 
             if (empty($_FILES['fichier']) || $_FILES['fichier']['error'] !== UPLOAD_ERR_OK) {
                 return $this->response->setJSON(['ok' => false, 'msg' => 'Fichier CSV manquant ou illisible.']);
@@ -179,8 +150,8 @@ class ComptaController extends BaseController
             $sep = substr_count($firstLine, ';') >= substr_count($firstLine, ',') ? ';' : ',';
 
             // Index des JA du périmètre : clé normalisée « NOM PRENOM » (et l'inverse) → Id_JA.
-            $stmt = $pdo->prepare("SELECT Id_JA, Nom, Prenom, COALESCE(NumCompteEBP, '') AS NumCompteEBP FROM ja WHERE CodeDept IN ($ph)");
-            $stmt->execute($params);
+            $stmt = $pdo->prepare("SELECT Id_JA, Nom, Prenom, COALESCE(NumCompteEBP, '') AS NumCompteEBP FROM ja");
+            $stmt->execute();
             $index   = [];
             $courant = [];
             foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $j) {
@@ -277,16 +248,11 @@ class ComptaController extends BaseController
     {
         return $this->tryJson(function () {
             $pdo = getPDO();
-            [$depts, $ph, $params] = $this->deptScope();
-            if (!$depts) {
-                return $this->response->setJSON(['ok' => true, 'csv' => '']);
-            }
 
             $stmt = $pdo->prepare("
                 SELECT COALESCE(j.NumCompteEBP, '') AS NumCompteEBP, j.Nom, j.Prenom
                 FROM ja j
-                WHERE j.CodeDept IN ($ph)
-                  AND j.Defiscalisation = 1
+                WHERE j.Defiscalisation = 1
                   AND (SELECT COALESCE(SUM(n.Kilometre), 0)
                          FROM nomination n
                          JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
@@ -294,7 +260,7 @@ class ComptaController extends BaseController
                         WHERE d.Id_JA = j.Id_JA) > 0
                 ORDER BY j.Nom, j.Prenom
             ");
-            $stmt->execute($params);
+            $stmt->execute();
 
             // Nom : sans ; ni saut de ligne (colonnes décalées) et neutralisé contre les formules Excel ;
             // l'apostrophe éventuelle est sans effet sur le ré-import (normNom() ne garde que A-Z0-9).
