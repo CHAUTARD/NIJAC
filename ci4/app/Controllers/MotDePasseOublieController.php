@@ -127,7 +127,7 @@ class MotDePasseOublieController extends BaseController
         enregistrerTentative($cle, 15);
 
         assurerTemplateMotDePasseOublie($pdo);
-        $tpl = $pdo->query("SELECT Sujet, Message FROM messagerie WHERE Type = 'Mot de passe oublié' LIMIT 1")->fetch();
+        $tpl = $pdo->query("SELECT Sujet, Message FROM messagerie WHERE Type = 'Mot de passe oublié' AND Id_Utilisateur IS NULL ORDER BY Id_Messagerie LIMIT 1")->fetch();
         if (!$tpl) {
             return;
         }

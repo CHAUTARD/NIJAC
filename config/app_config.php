@@ -3197,7 +3197,7 @@ function assurerTemplateMotDePasseOublie(\PDO $pdo): void
 {
     ajouterTypeMessagerie($pdo, 'Mot de passe oublié');
 
-    $existe = $pdo->query("SELECT 1 FROM messagerie WHERE Type = 'Mot de passe oublié' LIMIT 1")->fetch();
+    $existe = $pdo->query("SELECT 1 FROM messagerie WHERE Type = 'Mot de passe oublié' AND Id_Utilisateur IS NULL LIMIT 1")->fetch();
     if ($existe) {
         return;
     }

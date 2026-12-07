@@ -256,7 +256,7 @@
             <span class="sujet" id="apercu-sujet"></span>
             <button type="button" id="btn-apercu-fermer" aria-label="Fermer">&times;</button>
         </div>
-        <iframe id="apercu-iframe"></iframe>
+        <iframe id="apercu-iframe" sandbox=""></iframe>
     </div>
 </div>
 

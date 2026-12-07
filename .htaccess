@@ -89,6 +89,9 @@ php_value max_input_time 300
     # uniquement côté serveur (route authentifiée suivi-nomination/peage/fichier).
     RewriteRule ^_Peage/ - [F,L]
 
+    # Scripts d'outillage en ligne de commande : jamais exécutables depuis le web.
+    RewriteRule ^(tools/|increment_version\.php) - [F,L,NC]
+
     RewriteCond %{REQUEST_FILENAME} -f [OR]
     RewriteCond %{REQUEST_FILENAME} -d
     RewriteRule ^ - [L]
