@@ -54,12 +54,13 @@ function nijacToast(message, type, duration) {
 
     el.innerHTML =
         '<i class="bi ' + p.icon + '" style="font-size:.95rem;flex-shrink:0;"></i>' +
-        '<span style="flex:1;">' + message + '</span>' +
+        '<span style="flex:1;"></span>' +
         '<button onclick="document.getElementById(\'' + uid + '\').remove()" ' +
             'style="background:none;border:none;color:#fff;opacity:.65;font-size:.9rem;' +
             'margin-left:.3rem;cursor:pointer;padding:0;line-height:1;" ' +
             'title="Fermer">✕</button>';
 
+    el.querySelector('span').textContent = message;   // jamais en HTML (noms de JA, d'équipes...)
     document.getElementById('nijac-toast-wrap').appendChild(el);
     requestAnimationFrame(function () { el.style.opacity = '1'; });
 

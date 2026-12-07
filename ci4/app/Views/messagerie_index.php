@@ -328,7 +328,7 @@ if (isset($menusRetour[$retourDemande])) {
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body p-0">
-                <iframe id="iframe-apercu" style="width:100%;height:60vh;border:0;"></iframe>
+                <iframe id="iframe-apercu" sandbox="" referrerpolicy="no-referrer" style="width:100%;height:60vh;border:0;"></iframe>
             </div>
         </div>
     </div>

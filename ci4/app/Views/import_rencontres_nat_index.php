@@ -781,7 +781,7 @@ $('#btn-debug-club').on('click', async function () {
         if (!r.ok) { logLine(`<span style="color:#f87171;">Erreur : ${escHtml(r.err)}</span>`); return; }
         logLine(`<span style="color:#94a3b8;">${r.equipes.length} équipe(s) retournée(s) par xml_equipe pour ${escHtml(numclu)} :</span>`);
         r.equipes.forEach((eq, i) => {
-            logLine(`<span style="color:#e2e8f0;"><strong>#${i+1}</strong> ${JSON.stringify(eq)}</span>`);
+            logLine(`<span style="color:#e2e8f0;"><strong>#${i+1}</strong> ${escHtml(JSON.stringify(eq))}</span>`);
         });
         if (!r.equipes.length) {
             logLine(`<span style="color:#facc15;">XML brut :</span>`);

@@ -809,8 +809,7 @@ class NominationController extends BaseController
         }
         // Tel quel : un lien personnel du JA ajouté en EA93 n'est pas filtré (avertissement à l'enregistrement).
         $marqueurs += ['{LIEN_LIGUE}' => getConfig('url_ligue', 'https://www.ligue-normandie-tt.fr')];
-        $corps = strtr((string) $tpl['Message'], $marqueurs);
-        $sujet = strtr((string) $tpl['Sujet'], $marqueurs); // préfixe « Copie – » inclus dans le modèle
+        ['sujet' => $sujet, 'corps' => $corps] = remplacerMarqueursMessage((string) $tpl['Sujet'], (string) $tpl['Message'], $marqueurs); // préfixe « Copie – » inclus dans le modèle
         if (str_contains($corps, 'data:image/')) {
             $corps = preg_replace('/src="data:image\/[^;]+;base64,[^"]*"/', 'src=""', $corps);
         }

@@ -574,7 +574,7 @@
                 <div class="px-1 py-2 mb-2 border-bottom bg-light" style="font-size:.82rem;">
                     <span class="text-muted me-1">Sujet :</span><strong id="apercu-html-sujet"></strong>
                 </div>
-                <div id="apercu-html-corps" style="font-size:.9rem;line-height:1.5;"></div>
+                <iframe id="apercu-html-corps" sandbox="" referrerpolicy="no-referrer" title="Aperçu HTML du message" style="width:100%;height:60vh;border:0;"></iframe>
                 <p class="text-muted mt-3 mb-0" style="font-size:.75rem;">
                     <i class="bi bi-info-circle me-1"></i>Marqueurs et tableau des nominations remplacés par des exemples.
                 </p>
@@ -703,9 +703,8 @@ function erreurChargement(xhr, contexte) {
     else if (st >= 400) detail = 'HTTP ' + st;
     else detail = 'réponse invalide (HTTP ' + st + ')';
     console.error('[EN15]', contexte, st, txt.slice(0, 500));
-    detail = escHtml(detail);
-    nijacToast(`Chargement impossible (${escHtml(contexte)}) — ${detail}`, 'danger', 8000);
-    return detail;
+    nijacToast(`Chargement impossible (${contexte}) — ${detail}`, 'danger', 8000);
+    return escHtml(detail);
 }
 
 // ── Journées (Convocation) ───────────────────────────────────────────────────
@@ -1078,7 +1077,7 @@ $('#btn-apercu-html').on('click', function () {
     message = message.replace(/\{[A-Z_]+\}/g, m => exemples[m] ?? m);
 
     $('#apercu-html-sujet').text(sujet || '(sans sujet)');
-    $('#apercu-html-corps').html(message);
+    document.getElementById('apercu-html-corps').srcdoc = message;
     new bootstrap.Modal(document.getElementById('modal-apercu-html')).show();
 });
 

@@ -362,7 +362,7 @@ $(function () {
         try {
             genererFeuillePointage();
         } catch (e) {
-            nijacToast('Échec de la génération du PDF : ' + escHtml(e.message), 'danger');
+            nijacToast('Échec de la génération du PDF : ' + e.message, 'danger');
         }
     });
 });
@@ -957,7 +957,7 @@ $('#ac-envoyer').on('click', function () {
         if (res.ok) {
             // Bouton laissé désactivé : un nouvel envoi depuis EN14 est refusé.
             $('#ac-status').addClass('text-success').text(res.date_demande ? texteDemandeDejaEnvoyee(res.date_demande) : res.msg);
-            toast(escHtml(res.msg));
+            toast(res.msg);
             // Date d'envoi enregistrée côté serveur (DateDemandeClub, null avant EA98) :
             // répercutée sur la liste sans tout recharger, pour garder panneau et sélection.
             const rcDem = rencontres.find(r => r.Id_Rencontre == id);
@@ -1005,7 +1005,7 @@ function affecterJa(idRenc, idJa, nom, prenom) {
         data:   { id_rencontre: idRenc, id_ja: idJa, id_ja_actuel: nominations[idRenc]?.Id_JA ?? '' }
     }).done(function (r) {
         if (!r.ok) {
-            nijacToast('Erreur : ' + escHtml(r.err), 'danger');
+            nijacToast('Erreur : ' + r.err, 'danger');
             // Situation changée depuis le chargement (dispo, JA désactivé, autre nomination…) :
             // rechargement des rencontres et candidats en gardant la rencontre sélectionnée.
             if (r.rafraichir) chargerRencontres(idRenc);
@@ -1032,7 +1032,7 @@ function retirerJa(idRenc) {
         method: 'POST',
         data:   { id_rencontre: idRenc }
     }).done(function (r) {
-        if (!r.ok) { nijacToast('Erreur : ' + escHtml(r.err), 'danger'); return; }
+        if (!r.ok) { nijacToast('Erreur : ' + r.err, 'danger'); return; }
         delete nominations[idRenc];
         reinitialiserValidation(idRenc);
         renderRencontres();
@@ -1113,7 +1113,7 @@ function envoyerConvocations() {
             }
         }).done(function (r) {
             spin(false);   // avant chargerRencontres(), qui relance son propre spinner
-            if (!r.ok) { nijacToast('Erreur : ' + escHtml(r.err), 'danger'); return; }
+            if (!r.ok) { nijacToast('Erreur : ' + r.err, 'danger'); return; }
             // Afficher la modale avec les liens
             const $body = $('#liensBody').empty();
             (r.liens || []).forEach(l => {

@@ -3371,7 +3371,7 @@ function rendreMessageCodeSecurite(?array $modele, string $code): array
 {
     $sujet = trim((string) ($modele['Sujet'] ?? '')) ?: SUJET_CODE_SECURITE;
     $corps = trim((string) ($modele['Message'] ?? '')) !== '' ? (string) $modele['Message'] : corpsParDefautCodeSecurite();
-    $rendu = remplacerMarqueursMessage($sujet, $corps, ['{CODE}' => htmlspecialchars($code, ENT_QUOTES, 'UTF-8')]);
+    $rendu = remplacerMarqueursMessage($sujet, $corps, ['{CODE}' => $code]);
     $html  = strip_tags($rendu['corps']) !== $rendu['corps'];
 
     // Texte brut propre (AltBody) via le helper commun.
@@ -3916,14 +3916,27 @@ function construireMarqueursMessage(array $ja, array $moi = [], array $ctx = [])
 /**
  * Substitue les marqueurs {XXX} dans un couple sujet/corps de message, à
  * partir de la table retournée par construireMarqueursMessage().
+ * Les valeurs (saisies par les clubs, les JA, l'API FFTT...) sont du texte : échappées dans un corps HTML ;
+ * dans un modèle en texte brut, < et > sont remplacés pour qu'une valeur ne puisse pas en faire un email HTML.
+ * Le sujet reste brut. Ne jamais échapper les valeurs avant l'appel.
  *
  * @return array{sujet: string, corps: string}
  */
 function remplacerMarqueursMessage(string $sujet, string $corps, array $marqueurs): array
 {
+    // Blocs HTML construits (et déjà échappés) par l'application.
+    $blocs   = ['{COORDONNEES_JA}', '{LISTE_NOMINATIONS}', '{LISTE_JA_DISPONIBLES}'];
+    $estHtml = strip_tags($corps) !== $corps;
+    $valeurs = [];
+    foreach ($marqueurs as $marqueur => $v) {
+        $v = (string) $v;
+        $valeurs[$marqueur] = in_array($marqueur, $blocs, true) ? $v
+            : ($estHtml ? htmlspecialchars($v, ENT_QUOTES, 'UTF-8') : str_replace(['<', '>'], ['‹', '›'], $v));
+    }
+
     return [
         'sujet' => strtr($sujet, $marqueurs),
-        'corps' => strtr($corps, $marqueurs),
+        'corps' => strtr($corps, $valeurs),
     ];
 }
 

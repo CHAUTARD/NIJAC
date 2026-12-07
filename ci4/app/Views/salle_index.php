@@ -888,7 +888,7 @@ $('#btn-lancer-sync-fftt').on('click', function () {
                     $(`#sync-cnt-maj`).text(cntMaj);
                     (r.ops ?? []).forEach(op => {
                         const cls  = op.includes('Créée') ? 'text-success' : 'text-info';
-                        const line = `<div class="${cls}">[${club.numero}] ${op}</div>`;
+                        const line = `<div class="${cls}">[${escHtml(club.numero)}] ${escHtml(op)}</div>`;
                         logLines.push(line);
                         $('#sync-fftt-log').append(line).scrollTop(9999);
                     });

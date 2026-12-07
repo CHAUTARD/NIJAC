@@ -135,7 +135,7 @@
     <!-- ── Rendu HTML en direct ── -->
     <div id="panel-rendu">
         <div id="rendu-header"><i class="bi bi-eye me-1"></i>Rendu du message</div>
-        <iframe id="iframe-rendu"></iframe>
+        <iframe id="iframe-rendu" sandbox="" referrerpolicy="no-referrer"></iframe>
     </div>
 
 </div><!-- /split-container -->

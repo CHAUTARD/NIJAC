@@ -479,7 +479,7 @@ function envoyerRappel(n, $btn) {
     nijacConfirm(`Envoyer un message de rappel à ${n.NomJa} ?`, function () {
         $btn.prop('disabled', true);
         $.post(`${SUIVI_BASE}/rappel`, { id_nomination: n.Id_Nomination }, function (r) {
-            toast(escHtml(r.msg), !!r.ok);
+            toast(r.msg, !!r.ok);
             $btn.prop('disabled', false);
         }, 'json').fail(function () {
             toast('Erreur réseau.', false);
@@ -492,7 +492,7 @@ function envoyerRappel(n, $btn) {
 function relancerClub(n, $btn) {
     $btn.prop('disabled', true);
     $.post(`${SUIVI_BASE}/relance-club`, { id_rencontre: n.Id_Rencontre }, function (r) {
-        toast(escHtml(r.msg), !!r.ok);
+        toast(r.msg, !!r.ok);
         $btn.prop('disabled', false);
     }, 'json').fail(function () {
         toast('Erreur réseau ou session expirée.', false);
@@ -519,7 +519,7 @@ function chargerJaDisponibles(n) {
     const vide = txt => $sel.empty().append($('<option>').val('').text(txt));
     if (reqDispo) reqDispo.abort();
     reqDispo = $.get(`${SUIVI_BASE}/ja-disponibles`, { rencontre: n.Id_Rencontre }, function (res) {
-        if (!res.ok) { vide('—'); toast(escHtml(res.msg), false); return; }
+        if (!res.ok) { vide('—'); toast(res.msg, false); return; }
         if (!res.ja.length) { vide('Aucun JA disponible pour cette rencontre'); return; }
         $sel.empty().prop('disabled', false);
         $sel.append(n.Id_Nomination ? optionPasDeJa() : $('<option>').val('').text('— Choisir le JA —'));
@@ -532,7 +532,7 @@ function chargerJaDisponibles(n) {
     }, 'json').fail(function (xhr, statut) {
         if (statut === 'abort') return;
         vide('—');
-        toast(escHtml(`Liste des JA disponibles indisponible (${xhr.status || 'erreur réseau'}).`), false);
+        toast(`Liste des JA disponibles indisponible (${xhr.status || 'erreur réseau'}).`, false);
     });
 }
 
@@ -588,7 +588,7 @@ function ouvrirModification(n) {
     };
     if (jaListe) { ouvrir(); return; }
     $.get(`${SUIVI_BASE}/ja-liste`, function (res) {
-        if (!res.ok) { toast(escHtml(res.msg), false); return; }
+        if (!res.ok) { toast(res.msg, false); return; }
         jaListe = res.ja;
         ouvrir();
     }, 'json').fail(() => toast('Erreur réseau.', false));
@@ -609,7 +609,7 @@ $('#btn-modif-enregistrer').on('click', function () {
         nijacConfirm(`Retirer le juge-arbitre de la rencontre ${modifNom.NomDom} vs ${modifNom.NomExt ?? '?'} ? La nomination sera supprimée.`, function () {
             const $b = $('#btn-modif-enregistrer').prop('disabled', true);
             $.post(`${SUIVI_BASE}/modifier`, { id_nomination: modifNom.Id_Nomination, id_ja: 0 }, null, 'json').done(function (r) {
-                toast(escHtml(r.msg), !!r.ok);
+                toast(r.msg, !!r.ok);
                 if (!r.ok) return;
                 bootstrap.Modal.getInstance('#modal-modif').hide();
                 chargerListe();
@@ -642,7 +642,7 @@ $('#btn-modif-enregistrer').on('click', function () {
     }
     requete.done(function (r) {
         $btn.prop('disabled', false);
-        toast(escHtml(r.msg), !!r.ok);
+        toast(r.msg, !!r.ok);
         if (!r.ok) return;
         bootstrap.Modal.getInstance('#modal-modif').hide();
         chargerListe();
@@ -675,7 +675,7 @@ function nonComptees(champ) {
 
 function chargerListe() {
     $.get(`${SUIVI_BASE}/data`, function (res) {
-        if (!res.ok) { toast(escHtml(res.msg), false); return; }
+        if (!res.ok) { toast(res.msg, false); return; }
         nominations = res.nominations;
         const dates = [...new Set(nominations.map(n => (n.Date ?? '').substring(0, 10)).filter(Boolean))].sort();
         const $sel = $('#sel-date');

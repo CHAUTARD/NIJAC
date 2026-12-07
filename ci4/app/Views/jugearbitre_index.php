@@ -1062,7 +1062,7 @@ function lancerImportApresReset(dep, depText, modeScan) {
                     totalErreurs += r.erreurs;
                     if (r.erreurs_msgs && r.erreurs_msgs.length) {
                         r.erreurs_msgs.forEach(msg => {
-                            const line = `<div class="text-danger">⚠ ${msg}</div>`;
+                            const line = `<div class="text-danger">⚠ ${escHtml(msg)}</div>`;
                             logLines.push(line);
                             $('#import-fftt-log').append(line).scrollTop(9999);
                         });
@@ -1073,13 +1073,13 @@ function lancerImportApresReset(dep, depText, modeScan) {
                             totalNouveaux = _scanJAs.length;
                             const cls  = ja.en_base ? 'text-secondary' : 'text-success';
                             const lbl  = ja.en_base ? '≡ EN BASE' : '✚ NOUVEAU';
-                            const line = `<div class="${cls}">[${lbl}] ${ja.niveaux || ja.grade} — ${ja.nom} ${ja.prenom} (${ja.licence})</div>`;
+                            const line = `<div class="${cls}">[${lbl}] ${escHtml(ja.niveaux || ja.grade)} — ${escHtml(ja.nom)} ${escHtml(ja.prenom)} (${escHtml(ja.licence)})</div>`;
                             logLines.push(line);
                             $('#import-fftt-log').append(line).scrollTop(9999);
                         } else {
                             const cls   = ja.statut === 'nouveau' ? 'text-success' : 'text-info';
                             const label = ja.statut === 'nouveau' ? '✚ NOUVEAU' : '↻ MAJ';
-                            const line  = `<div class="${cls}">[${label}] ${ja.niveaux || ja.grade} — ${ja.nom} ${ja.prenom} (${ja.licence})</div>`;
+                            const line  = `<div class="${cls}">[${label}] ${escHtml(ja.niveaux || ja.grade)} — ${escHtml(ja.nom)} ${escHtml(ja.prenom)} (${escHtml(ja.licence)})</div>`;
                             logLines.push(line);
                             $('#import-fftt-log').append(line).scrollTop(9999);
                             if (ja.statut === 'nouveau') totalNouveaux++; else totalMaj++;
@@ -1736,7 +1736,7 @@ $('#btn-importer').on('click', function () {
                 xlsxLog(`<i class="bi bi-check-circle-fill text-success"></i> <strong>${rows.length}</strong> Juge(s)-Arbitre(s) trouvé(s) dans le fichier.`);
                 if (res.clubs_crees && res.clubs_crees.length) {
                     const noms = res.clubs_crees.map(c => c.nom).join(', ');
-                    xlsxLog(`<i class="bi bi-building-fill-add text-success"></i> <strong>${res.clubs_crees.length}</strong> club(s) créé(s) automatiquement via l'API FFTT : ${noms}`);
+                    xlsxLog(`<i class="bi bi-building-fill-add text-success"></i> <strong>${res.clubs_crees.length}</strong> club(s) créé(s) automatiquement via l'API FFTT : ${escHtml(noms)}`);
                 }
 
                 // Initialiser le tableau de lignes (id_laposte = null pour l'instant)

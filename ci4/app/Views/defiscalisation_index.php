@@ -327,6 +327,7 @@
 <script src="<?= base_url('asset/js/jquery-3.7.1.min.js') ?>"></script>
 <script src="<?= base_url('asset/js/bootstrap.bundle.min.js') ?>"></script>
 <script src="<?= base_url('asset/js/nijac-csrf.js') ?>"></script>
+<script src="<?= base_url('asset/js/nijac-utils.js') ?>"></script>
 <script src="<?= base_url('asset/js/nijac-sortable-table.js') ?>"></script>
 <script>
 const BASE = '<?= site_url('defiscalisation') ?>';
@@ -434,9 +435,9 @@ function afficherTableau(data) {
         $tbody.append(`<tr>
             <td class="col-center">${relanceChk}</td>
             <td class="col-center">${r.Id_JA}</td>
-            <td><strong>${r.Nom}</strong> ${r.Prenom}</td>
-            <td class="col-center">${r.Cp || '<span style="color:#aaa;">–</span>'}</td>
-            <td>${r.Ville || '<span style="color:#aaa;">–</span>'}</td>
+            <td><strong>${escHtml(r.Nom)}</strong> ${escHtml(r.Prenom)}</td>
+            <td class="col-center">${r.Cp ? escHtml(r.Cp) : '<span style="color:#aaa;">–</span>'}</td>
+            <td>${r.Ville ? escHtml(r.Ville) : '<span style="color:#aaa;">–</span>'}</td>
             <td class="col-center">${missions}</td>
             <td class="col-money">${peage > 0 ? money(peage) : '<span style="color:#aaa;">–</span>'}</td>
             <td class="col-money">${kilo > 0 ? km(kilo) : '<span style="color:#aaa;">–</span>'}</td>

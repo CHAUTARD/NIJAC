@@ -232,8 +232,7 @@ class DesiderataClubsController extends BaseController
                 '{UTI_NOM}'        => $moi['nom'] ?? '',
                 '{UTI_PRENOM}'     => $moi['prenom'] ?? '',
             ];
-            $corps = str_replace(array_keys($vars), array_values($vars), $msgRow['Message']);
-            $sujet = str_replace(array_keys($vars), array_values($vars), $msgRow['Sujet']);
+            ['sujet' => $sujet, 'corps' => $corps] = remplacerMarqueursMessage($msgRow['Sujet'], $msgRow['Message'], $vars);
 
             return $this->response->setJSON(['ok' => true, 'sujet' => $sujet, 'corps' => $corps]);
         });
@@ -294,8 +293,7 @@ class DesiderataClubsController extends BaseController
                     '{UTI_NOM}'        => $moi['nom'] ?? '',
                     '{UTI_PRENOM}'     => $moi['prenom'] ?? '',
                 ];
-                $corps = str_replace(array_keys($vars), array_values($vars), $msgRow['Message']);
-                $sujet = str_replace(array_keys($vars), array_values($vars), $msgRow['Sujet']);
+                ['sujet' => $sujet, 'corps' => $corps] = remplacerMarqueursMessage($msgRow['Sujet'], $msgRow['Message'], $vars);
 
                 try {
                     $dest   = getEmailDestinataire($c['CorEmail']);
