@@ -36,6 +36,18 @@
 
     <div id="panel-liste">
         <div id="liste-header">Dates de championnat régional</div>
+        <div class="d-flex align-items-center gap-2 p-2">
+            <label class="form-label mb-0" for="filtre-saison">Saison :</label>
+            <select id="filtre-saison" class="form-select form-select-sm" style="max-width:180px;">
+                <option value="">Toutes les saisons</option>
+            </select>
+            <label class="form-label mb-0 ms-3" for="filtre-phase">Phase :</label>
+            <select id="filtre-phase" class="form-select form-select-sm" style="max-width:180px;">
+                <option value="">Toutes les phases</option>
+                <option value="1">Phase 1</option>
+                <option value="2">Phase 2</option>
+            </select>
+        </div>
         <div id="table-wrapper">
             <table id="tbl-dates">
                 <thead>
@@ -107,26 +119,57 @@ function formaterDateFr(iso) {
     return `${jour} ${d}/${m}/${y}`;
 }
 
+let dates = [];
+let saisonInitialisee = false;
+
 function chargerListe(selectId = null) {
     $.get(`${BASE}/data`, function(res) {
-        const $body = $('#tbody-liste').empty();
-        if (!res.ok || !res.data.length) {
-            $body.append('<tr><td colspan="3" class="text-center text-muted py-3">Aucune date.</td></tr>');
-            return;
+        dates = res.ok ? res.data : [];
+        // Saisons présentes + saison en cours (présélectionnée au premier affichage)
+        const saisons = [...new Set(dates.map(r => r.Saison).concat(res.ok ? [res.saisonCourante] : []))].sort((a, b) => b - a);
+        const $s = $('#filtre-saison');
+        const choix = saisonInitialisee ? $s.val() : String(res.saisonCourante ?? '');
+        saisonInitialisee = true;
+        $s.find('option:gt(0)').remove();
+        saisons.forEach(a => $('<option>').val(a).text(`${a}-${a + 1}`).appendTo($s));
+        $s.val(choix);
+        // La date qu'on vient d'enregistrer doit rester visible
+        const cible = dates.find(r => r.Id_CompetitionRegionale == selectId);
+        if (cible) {
+            if ($s.val() && $s.val() != cible.Saison) $s.val(String(cible.Saison));
+            if ($('#filtre-phase').val() && $('#filtre-phase').val() != cible.Phase) $('#filtre-phase').val(String(cible.Phase));
         }
-        res.data.forEach(r => {
-            $('<tr>').attr('data-id', r.Id_CompetitionRegionale).attr('data-date', r.Date).append(
-                $('<td>').text(formaterDateFr(r.Date)),
-                $('<td>').text(r.Heure.substring(0, 5)),
-                $('<td>').text(r.Commentaire ?? '')
-            ).on('click', function() { selectionnerLigne($(this)); }).appendTo($body);
-        });
-        if (selectId) {
-            const $tr = $(`#tbody-liste tr[data-id="${selectId}"]`);
-            if ($tr.length) selectionnerLigne($tr);
-        }
+        afficherListe(selectId);
     }, 'json');
 }
+
+function afficherListe(selectId = null) {
+    const $body = $('#tbody-liste').empty();
+    const saison = $('#filtre-saison').val(), phase = $('#filtre-phase').val();
+    const lignes = dates.filter(r => (!saison || r.Saison == saison) && (!phase || r.Phase == phase));
+    if (!lignes.length) {
+        $body.append('<tr><td colspan="3" class="text-center text-muted py-3">Aucune date.</td></tr>');
+        return;
+    }
+    lignes.forEach(r => {
+        $('<tr>').attr('data-id', r.Id_CompetitionRegionale).attr('data-date', r.Date).append(
+            $('<td>').text(formaterDateFr(r.Date)),
+            $('<td>').text(r.Heure.substring(0, 5)),
+            $('<td>').text(r.Commentaire ?? '')
+        ).on('click', function() { selectionnerLigne($(this)); }).appendTo($body);
+    });
+    if (sortState.col !== null) trierListe();
+    if (selectId) {
+        const $tr = $(`#tbody-liste tr[data-id="${selectId}"]`);
+        if ($tr.length) selectionnerLigne($tr);
+    }
+}
+
+// Changer de filtre remet le formulaire à zéro : la date affichée peut avoir disparu de la liste.
+$('#filtre-saison, #filtre-phase').on('change', function () {
+    $('#btn-nouveau').trigger('click');
+    afficherListe();
+});
 
 function selectionnerLigne($tr) {
     $('#tbody-liste tr').removeClass('selected');

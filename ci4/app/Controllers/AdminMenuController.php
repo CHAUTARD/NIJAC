@@ -29,6 +29,7 @@ class AdminMenuController extends BaseController
             'isChautard'           => ($u['login'] ?? '') === 'CHAUTARD',
             'ffttJoursExpiration'  => getFfttApiJoursAvantExpiration(),
             'infosPhp'             => $this->infosPhp(),
+            'majJa'                => getConfig('maj_ja_date'),
             // Bouton de barre « Menu JA » (E011, partials/toolbar) : affiché hors mode JA ; actif (POST changer-compte action=ja)
             // si fiche JA liée utilisable (idFicheJaLiee()), sinon grisé « Aucune fiche JA liée : voir EA86 ».
             'menuJaVisible'        => !estSessionModeJa($u),

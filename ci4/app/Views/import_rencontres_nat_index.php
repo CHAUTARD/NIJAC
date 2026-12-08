@@ -60,7 +60,7 @@
 
     <!-- Récapitulatif equipe_nationale par département -->
     <div class="card mb-3">
-        <div class="card-header fw-semibold"><i class="bi bi-bar-chart-fill me-2"></i>Équipes nationales enregistrées par département</div>
+        <div class="card-header fw-semibold"><i class="bi bi-bar-chart-fill me-2"></i>Équipes nationales enregistrées par département <span class="badge bg-primary ms-2" title="Clés saison et phase de la configuration (EA91)"><?= esc($periodeLibelle) ?></span></div>
         <div class="card-body py-2">
             <?php
             $totalRecap = array_sum($recapDepts);

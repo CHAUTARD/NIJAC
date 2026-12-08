@@ -636,48 +636,20 @@
             <p class="recap-intro">
                 Ordre conseillé pour clôturer la phase en cours et démarrer la phase suivante
                 (bascule phase&nbsp;1 → phase&nbsp;2). Rien n'est exécuté ici : ce n'est qu'un rappel.
+                <br><strong>Aucun nettoyage à faire</strong> : les rencontres et nominations de la phase&nbsp;1 restent en base (frais et défiscalisation).
             </p>
         </div>
         <div class="card-body-custom">
             <ol class="recap-list">
                 <li><strong>Comptabilité</strong> — générer le journal comptable de la phase (<code>ED55</code>) et transmettre les pièces ; les indemnités JA sont soldées en fin de phase.</li>
                 <li><strong>Sauvegarde totale</strong> — onglet « Sauvegarde » → « Sauvegarder toute la base de données » (fichier <code>Full_*.sql</code>, à conserver hors serveur).</li>
-                <li><strong>Vérifier la configuration</strong> (<code>EA91</code>) — bornes <code>phase2_debut</code> / <code>phase2_fin</code> et saison courante.</li>
-                <li><strong>Nettoyage de phase</strong> — carte « Nettoyage — Nouvelle phase » ci-dessous → « Sauvegarder et démarrer nouvelle phase » : sauvegarde SQL puis vidage de <code>Disponible</code>, <code>Equipe</code>, <code>Equipe_Nationale</code>, <code>Rencontre</code>, <code>Nomination</code>, <code>Competition_Regionale</code> ; désactivation des JA (<code>JA1&nbsp;=&nbsp;0</code>, conservés) ; purge des <code>.xlsx</code> de <code>Importation/Rencontres</code>.</li>
-                <li><strong>Ré-importer les équipes régionales</strong> (<code>EA92</code>) si la composition change pour la nouvelle phase.</li>
-                <li><strong>Ré-importer les rencontres</strong> — régionales (<code>EA82</code>) puis nationales (<code>EA83</code>) ; recharger le calendrier régional (<code>EA84</code>) si nécessaire.</li>
-                <li><strong>Réactiver les JA</strong> concernés (<code>EN11</code>) et vérifier grades / dates de validation FFTT.</li>
+                <li><strong>Vérifier la configuration</strong> (<code>EA91</code>) — passer <code>phase</code> à <code>2</code> avant les imports ; vérifier <code>saison</code> et les bornes <code>phase2_debut</code> / <code>phase2_fin</code>.</li>
+                <li><strong>Ré-importer les équipes régionales</strong> (<code>EA92</code>) si la composition change en phase&nbsp;2.</li>
+                <li><strong>Importer les rencontres de la phase&nbsp;2</strong> — régionales (<code>EA82</code>, choisir la phase&nbsp;2) puis nationales (<code>EA83</code>) ; recharger le calendrier régional (<code>EA84</code>) si nécessaire.</li>
+                <li><strong>Mettre à jour les JA</strong> (<code>EN16</code>, fichier FFTT 102) et vérifier les dates de validation.</li>
                 <li><strong>Relancer le recueil des disponibilités</strong> (<code>EN13</code>) et l'envoi aux JA (<code>EN15</code>).</li>
             </ol>
         </div>
-    </div>
-
-    <!-- ── CARTE 1 : Nettoyage ── -->
-    <div class="op-card card-clean">
-        <div class="card-head">
-            <h2>
-                <i class="bi bi-exclamation-triangle-fill warn-icon"></i>
-                Nettoyage — Nouvelle phase
-            </h2>
-            <ul class="warn-list">
-                <li>Supprime <strong>définitivement</strong> les données de la phase en cours.</li>
-                <li>Un fichier SQL est créé dans <code>/SQL/</code> avant toute suppression.</li>
-                <li>Si la sauvegarde échoue, <strong>aucune suppression</strong> n'est effectuée.</li>
-            </ul>
-            <div class="tables-badge">
-                <span>Competition_Regionale</span><span>Disponible</span><span>Equipe</span>
-                <span>Equipe_Nationale</span><span>JA</span><span>Nomination</span><span>Rencontre</span>
-            </div>
-        </div>
-
-        <div class="card-body-custom" id="section-clean">
-
-            <button id="btn-executer" class="btn-action btn-clean" disabled>
-                <i class="bi bi-calendar2-plus-fill me-2"></i>Sauvegarder et démarrer nouvelle phase
-            </button>
-        </div>
-
-        <div id="clean-result" class="result-zone"></div>
     </div>
     </div><!-- /#pane-fin-phase -->
 
@@ -695,15 +667,39 @@
             <ol class="recap-list">
                 <li><strong>Clôture comptable</strong> de la dernière phase (<code>ED55</code>) — toutes les pièces transmises, indemnités soldées.</li>
                 <li><strong>Sauvegarde totale + archivage</strong> — onglet « Sauvegarde » → « Sauvegarder toute la base », puis récupérer le fichier <code>Full_*.sql</code> hors du serveur : c'est l'archive de la saison.</li>
-                <li><strong>Changer la saison courante</strong> dans <code>EA91</code> (clé <code>saison</code>, ex. <code>2026-2027</code>) et ajuster les bornes de phase.</li>
+                <li><strong>Changer la saison courante</strong> dans <code>EA91</code> (clé <code>saison</code>, ex. <code>2026-2027</code>), remettre <code>phase</code> à <code>1</code> et ajuster les bornes de phase.</li>
                 <li><strong>Ré-engagement des clubs</strong> — envoi du questionnaire de désidératas (menu CSR <code>ES31</code> / <code>ES32</code>, ou <code>EN12</code>) → saisie par les clubs via <code>EN18</code>.</li>
-                <li><strong>Nettoyage complet</strong> — onglet « Sauvegarde » → « Sauvegarder et démarrer nouvelle phase » (même opération : vidage des tables de compétition, désactivation des JA, purge des imports).</li>
-                <li><strong>Mise à jour des JA</strong> — import FFTT (<code>EN11</code>), réactivation, vérification coordonnées / clubs / dates de validation.</li>
+                <li><strong>Nouvelle saison</strong> — carte « Nouvelle saison » ci-dessous : sauvegarde SQL, suppression des fichiers d'import. Aucune table n'est vidée.</li>
+                <li><strong>Mise à jour des JA</strong> — import FFTT (<code>EN16</code>), réactivation, vérification coordonnées / clubs / dates de validation.</li>
                 <li><strong>Import de la nouvelle saison</strong> — équipes régionales (<code>EA92</code>), rencontres régionales (<code>EA82</code>) et nationales (<code>EA83</code>), calendrier régional (<code>EA84</code>).</li>
                 <li><strong>Vérifier la configuration</strong> (<code>EA91</code>) — départements actifs, règles départements, barème kilométrique / indemnité forfaitaire, comptes EBP, nombre de candidats JA (EN14), SMTP.</li>
                 <li><strong>Purger les anciennes sauvegardes</strong> — boutons « Supprimer les anciennes sauvegardes » des onglets Sauvegarde / Restauration.</li>
             </ol>
         </div>
+    </div>
+
+    <!-- ── CARTE 1 : Nettoyage ── -->
+    <div class="op-card card-clean">
+        <div class="card-head">
+            <h2>
+                <i class="bi bi-exclamation-triangle-fill warn-icon"></i>
+                Nouvelle saison
+            </h2>
+            <ul class="warn-list">
+                <li><strong>Aucune table n'est vidée</strong> : l'historique des saisons et des phases est conservé.</li>
+                <li>Supprime les fichiers <code>.xlsx</code> de <code>Importation/Rencontres</code>.</li>
+                <li>Un fichier SQL de sauvegarde est créé dans <code>/SQL/</code> avant toute modification.</li>
+            </ul>
+        </div>
+
+        <div class="card-body-custom" id="section-clean">
+
+            <button id="btn-executer" class="btn-action btn-clean" disabled>
+                <i class="bi bi-calendar2-plus-fill me-2"></i>Sauvegarder et démarrer nouvelle saison
+            </button>
+        </div>
+
+        <div id="clean-result" class="result-zone"></div>
     </div>
     </div><!-- /#pane-fin-saison -->
 
@@ -779,14 +775,12 @@ $('#btn-executer').on('click', function () {
     if (!pwdOk) return;
     nijacConfirm(
         'DERNIÈRE CONFIRMATION\n\n' +
-        '• Les tables Competition_Regionale, Disponible, Equipe, Equipe_Nationale, Nomination et Rencontre seront vidées.\n' +
-        '• Tous les JA seront désactivés (JA1 = 0) mais conservés.\n' +
+        '• Aucune table ne sera vidée.\n' +
         '• Les fichiers .xlsx du dossier Importation/Rencontres seront supprimés.\n\n' +
-        'Une sauvegarde sera effectuée avant le nettoyage.\n\n' +
-        'Cette opération est IRRÉVERSIBLE.',
+        'Une sauvegarde sera effectuée avant.',
         function () { executerNettoyage(); },
         null,
-        { type: 'danger', title: 'Nouvelle phase', confirmLabel: 'Nettoyer' }
+        { type: 'warning', title: 'Nouvelle saison', confirmLabel: 'Démarrer' }
     );
 });
 
@@ -801,15 +795,14 @@ function executerNettoyage() {
         if (res.ok) {
             $box.html(
                 `<div class="result-ok">
-                   ✅ <strong>Nouvelle phase démarrée !</strong><br>
+                   ✅ <strong>Nouvelle saison démarrée !</strong><br>
                    Sauvegarde&nbsp;: <code>${res.fichier}</code> (${res.lignes} lignes)<br>
-                   Tables Competition_Regionale, Disponible, Equipe, Equipe_Nationale, Nomination, Rencontre vidées.<br>
-                   ${res.ja_desactives} JA désactivé(s) (conservés en base).<br>
+                   ${escHtml(res.msg)}<br>
                    ${res.xlsx_supprimes} fichier(s) .xlsx supprimé(s) de Importation/Rencontres.
                  </div>`
             );
             $('#section-clean').hide();
-            setStatus('Nettoyage terminé — ' + res.fichier);
+            setStatus('Nouvelle saison démarrée — ' + res.fichier);
             chargerListeSauvegardes();
         } else {
             $box.html(`<div class="result-err"><strong>Erreur :</strong> ${escHtml(res.msg)}</div>`);

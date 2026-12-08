@@ -528,6 +528,7 @@ class NominationController extends BaseController
                     SELECT d2.Id_JA, COUNT(*) AS NbNominations
                     FROM nomination n2
                     JOIN disponible d2 ON d2.Id_Disponible = n2.Id_Disponible
+                    JOIN rencontre r2  ON r2.Id_Rencontre  = n2.Id_Rencontre AND r2.Date >= '" . debutSaison() . "'
                     GROUP BY d2.Id_JA
                 ) nbnom ON nbnom.Id_JA = ja.Id_JA
                 WHERE ja.JA1 = 1

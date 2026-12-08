@@ -48,10 +48,18 @@ class ComptaController extends BaseController
         return trim(preg_replace('/\s+/', ' ', $s));
     }
 
+    /** Année civile des totaux : celle demandée, sinon l'année fiscale (config `annee_fiscale`). */
+    private function anneeCivile(): int
+    {
+        return (int) $this->request->getGet('annee')
+            ?: (int) getConfig('annee_fiscale', date('Y'))
+            ?: (int) date('Y');
+    }
+
     /**
      * ED55 – Liste des JA du périmètre sans NumCompteEBP (ou tous si ?tous=1).
-     * Pour les JA défiscalisés : total des kilomètres arbitrés (toutes
-     * nominations en base), puissance fiscale et énergie du véhicule.
+     * Pour les JA défiscalisés : total des kilomètres arbitrés (rencontres
+     * de l'année civile `?annee`), puissance fiscale et énergie du véhicule.
      */
     public function jaSansCompte(): ResponseInterface
     {
@@ -63,7 +71,8 @@ class ComptaController extends BaseController
                 $where .= " AND (j.NumCompteEBP IS NULL OR j.NumCompteEBP = '')";
             }
 
-            $stmt = $pdo->prepare("
+            $annee = $this->anneeCivile();   // entier : interpolé sans risque
+            $stmt  = $pdo->prepare("
                 SELECT
                     j.Id_JA, j.Nom, j.Prenom, j.CodeDept, j.JA1, j.JA2, j.JA3, j.JAN, j.JAI,
                     COALESCE(j.NumCompteEBP, '') AS NumCompteEBP,
@@ -71,12 +80,12 @@ class ComptaController extends BaseController
                     (SELECT COALESCE(SUM(n.Kilometre), 0)
                        FROM nomination n
                        JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
-                       JOIN rencontre r ON r.Id_Rencontre = n.Id_Rencontre AND r.ArbitrageCRA = 1
+                       JOIN rencontre r ON r.Id_Rencontre = n.Id_Rencontre AND r.ArbitrageCRA = 1 AND YEAR(r.Date) = $annee
                       WHERE d.Id_JA = j.Id_JA) AS KmTotal,
                     (SELECT COALESCE(SUM(n.Peage), 0)
                        FROM nomination n
                        JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
-                       JOIN rencontre r ON r.Id_Rencontre = n.Id_Rencontre AND r.ArbitrageCRA = 1
+                       JOIN rencontre r ON r.Id_Rencontre = n.Id_Rencontre AND r.ArbitrageCRA = 1 AND YEAR(r.Date) = $annee
                       WHERE d.Id_JA = j.Id_JA) AS PeageTotal
                 FROM ja j
                 WHERE $where
@@ -230,7 +239,16 @@ class ComptaController extends BaseController
     {
         $u = $_SESSION['utilisateur'] ?? [];
 
+        // Années présentes dans les rencontres + année fiscale (présélectionnée)
+        $anneeDefaut = $this->anneeCivile();
+        $annees      = getPDO()->query('SELECT DISTINCT YEAR(Date) FROM rencontre WHERE Date IS NOT NULL')
+            ->fetchAll(\PDO::FETCH_COLUMN);
+        $annees      = array_unique(array_map('intval', [...$annees, $anneeDefaut]));
+        rsort($annees);
+
         return view('compta_index', [
+            'annees'      => $annees,
+            'anneeDefaut' => $anneeDefaut,
             'nomComplet'  => trim(($u['nom'] ?? '') . ' ' . ($u['prenom'] ?? '')),
             'departement' => $u['id_departement'] ?? '',
             'changeLogin' => !empty($u['change_login']),
@@ -249,14 +267,15 @@ class ComptaController extends BaseController
         return $this->tryJson(function () {
             $pdo = getPDO();
 
-            $stmt = $pdo->prepare("
+            $annee = $this->anneeCivile();
+            $stmt  = $pdo->prepare("
                 SELECT COALESCE(j.NumCompteEBP, '') AS NumCompteEBP, j.Nom, j.Prenom
                 FROM ja j
                 WHERE j.Defiscalisation = 1
                   AND (SELECT COALESCE(SUM(n.Kilometre), 0)
                          FROM nomination n
                          JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
-                         JOIN rencontre r ON r.Id_Rencontre = n.Id_Rencontre AND r.ArbitrageCRA = 1
+                         JOIN rencontre r ON r.Id_Rencontre = n.Id_Rencontre AND r.ArbitrageCRA = 1 AND YEAR(r.Date) = $annee
                         WHERE d.Id_JA = j.Id_JA) > 0
                 ORDER BY j.Nom, j.Prenom
             ");

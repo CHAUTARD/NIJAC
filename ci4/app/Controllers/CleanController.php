@@ -333,7 +333,7 @@ class CleanController extends BaseController
         });
     }
 
-    /** Sauvegarde + vidage de la phase en cours (tables de $tables ci-dessous, ordre alphabétique). */
+    /** Nouvelle saison : sauvegarde (tables de $tables), fichiers d'import supprimés. */
     public function executer(): ResponseInterface
     {
 
@@ -386,14 +386,7 @@ class CleanController extends BaseController
                 return $this->response->setJSON(['ok' => false, 'msg' => "Impossible d'écrire le fichier de sauvegarde."]);
             }
 
-            // Nettoyage dans l'ordre des dépendances FK
-            $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-            foreach (['Nomination', 'Disponible', 'Rencontre', 'Equipe_Nationale', 'Equipe', 'Competition_Regionale'] as $t) {
-                $pdo->exec("DELETE FROM `$t`");
-            }
-            // JA : désactivation plutôt que suppression
-            $jaDesactives = $pdo->exec('UPDATE `ja` SET JA1 = 0');
-            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+            // Aucune table n'est vidée : l'historique reste, les écrans filtrent la saison et la phase.
 
             // Suppression des fichiers d'import de la phase précédente
             $xlsxSupprimes = 0;
@@ -405,10 +398,9 @@ class CleanController extends BaseController
 
             return $this->response->setJSON([
                 'ok'             => true,
-                'msg'            => 'Sauvegarde effectuée, tables vidées et JA désactivés avec succès.',
+                'msg'            => 'Sauvegarde effectuée. Aucune table n\'a été vidée.',
                 'fichier'        => $filename,
                 'lignes'         => substr_count($sql, "\n") + 1,
-                'ja_desactives'  => $jaDesactives,
                 'xlsx_supprimes' => $xlsxSupprimes,
             ]);
         });

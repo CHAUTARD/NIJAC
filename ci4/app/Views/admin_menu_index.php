@@ -94,6 +94,9 @@
         #tab-operation-btn { background: #e3f2fd; }
         #tab-operation-btn.active { color: #1565c0; background: #e3f2fd; border-color: #90caf9 #90caf9 #e3f2fd; }
 
+        #tab-mensuel-btn { background: #fff3e0; }
+        #tab-mensuel-btn.active { color: #e65100; background: #fff3e0; border-color: #ffcc80 #ffcc80 #fff3e0; }
+
         #tab-tables-btn { background: #e8f5e9; }
         #tab-tables-btn.active { color: #2e7d32; background: #e8f5e9; border-color: #a5d6a7 #a5d6a7 #e8f5e9; }
 
@@ -103,6 +106,7 @@
         .tab-content { flex: 1; display: flex; }
         .tab-content .tab-pane { flex: 1; }
         #tab-operation { background: #e3f2fd; }
+        #tab-mensuel   { background: #fff3e0; }
         #tab-tables    { background: #e8f5e9; }
         #tab-dba       { background: #fce4ec; }
 
@@ -299,6 +303,11 @@
             </button>
         </li>
         <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-mensuel-btn" data-bs-toggle="tab" data-bs-target="#tab-mensuel" type="button" role="tab">
+                <i class="bi bi-calendar-month-fill me-1"></i>Opérations mensuelles
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
             <button class="nav-link" id="tab-tables-btn" data-bs-toggle="tab" data-bs-target="#tab-tables" type="button" role="tab">
                 <i class="bi bi-table me-1"></i>Gestion des tables
             </button>
@@ -351,6 +360,23 @@
                     <div class="btn-icon"><img src="<?= base_url('img/Nettoyage.webp') ?>" alt="Saison"></div>
                     <span>Saison</span>
                     <span class="btn-desc">Suppression des informations sur la saison dernière</span>
+                </a>
+
+            </div>
+        </div>
+
+        <!-- ── Onglet : Opérations mensuelles ── -->
+        <div class="tab-pane fade" id="tab-mensuel" role="tabpanel">
+            <div class="menu-grid">
+
+                <a href="<?= site_url('jugearbitre/mise-a-jour') ?>" class="menu-btn btn-role">
+                    <span class="btn-code">EN16</span>
+                    <div class="btn-icon"><img src="<?= base_url('img/Arbitre_filet.webp') ?>" alt="Mise à jour des JA"></div>
+                    <span>Mise à jour des JA</span>
+                    <span class="btn-desc">Importer les JA depuis le fichier FFTT (102_*.csv)</span>
+                    <small class="fw-normal text-muted">
+                        <?= $majJa ? 'Dernière mise à jour : ' . date('d/m/Y', strtotime($majJa)) : 'Aucune mise à jour enregistrée' ?>
+                    </small>
                 </a>
 
             </div>

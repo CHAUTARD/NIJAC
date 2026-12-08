@@ -39,6 +39,20 @@ function initTableConfiguration(\PDO $pdo): void
         }
     }
 
+    // equipe_nationale garde l'historique : une ligne par équipe, saison (année de début) et phase.
+    // Les lignes d'avant la migration reçoivent la période en cours.
+    try {
+        if (!$pdo->query("SHOW COLUMNS FROM equipe_nationale LIKE 'Saison'")->fetch()) {
+            $pdo->exec('ALTER TABLE equipe_nationale
+                ADD Saison SMALLINT UNSIGNED NOT NULL DEFAULT 0, ADD Phase TINYINT UNSIGNED NOT NULL DEFAULT 1,
+                DROP INDEX uq_nom_div, ADD UNIQUE KEY uq_nom_div (Nom(150), Division, Saison, Phase)');
+        }
+        [$saison, $phase] = periodeNationale();
+        $pdo->exec("UPDATE equipe_nationale SET Saison = $saison, Phase = $phase WHERE Saison = 0");
+    } catch (\PDOException $e) {
+        error_log('[NIJAC] equipe_nationale (Saison, Phase) : ' . $e->getMessage());
+    }
+
     // Coefficients des prestations dues par club (EN26 « Prestations par club ») : créés
     // seulement s'ils manquent, jamais écrasés ; modifiables dans EA91 (table brute).
     try {
@@ -187,15 +201,19 @@ function initTableConfiguration(\PDO $pdo): void
     try {
         $pdo->exec('
             CREATE TABLE IF NOT EXISTS JugeArbitre (
-                Id_JugeArbitre INT AUTO_INCREMENT PRIMARY KEY,
-                Code           CHAR(3) NOT NULL,
+                Id_JugeArbitre CHAR(3) NOT NULL PRIMARY KEY,
                 Libelle        VARCHAR(26) NOT NULL,
-                Description    TEXT NOT NULL,
-                UNIQUE KEY uq_jugearbitre_code (Code)
+                Description    TEXT NOT NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ');
+        // Ancien schéma (Id numérique + colonne Code) : le code devient la clé. Relançable si interrompu.
+        if ($pdo->query("SHOW COLUMNS FROM JugeArbitre LIKE 'Code'")->fetch()) {
+            $pdo->exec('ALTER TABLE JugeArbitre MODIFY Id_JugeArbitre CHAR(3) NOT NULL');
+            $pdo->exec('UPDATE JugeArbitre SET Id_JugeArbitre = Code');
+            $pdo->exec('ALTER TABLE JugeArbitre DROP COLUMN Code');
+        }
         if (!(int) $pdo->query('SELECT COUNT(*) FROM JugeArbitre')->fetchColumn()) {
-            $stmtJug = $pdo->prepare('INSERT INTO JugeArbitre (Code, Libelle, Description) VALUES (?, ?, ?)');
+            $stmtJug = $pdo->prepare('INSERT INTO JugeArbitre (Id_JugeArbitre, Libelle, Description) VALUES (?, ?, ?)');
             foreach ([
                 ['JA1', 'Juge-Arbitre 1er degré', 'Responsable du déroulement des rencontres par équipes.'],
                 ['JA2', 'Juge-Arbitre 2ème degré', 'Chargé de diriger le critérium fédéral et les épreuves individuelles.'],
@@ -207,7 +225,7 @@ function initTableConfiguration(\PDO $pdo): void
             }
         }
     } catch (\PDOException $e) {
-        // best-effort
+        error_log('[NIJAC] EA98 JugeArbitre : ' . $e->getMessage());   // best-effort
     }
 
     // EC73 : désignation des JA / adjoints d'une compétition CRA (remplacée en bloc par l'écran).
@@ -354,13 +372,18 @@ function initTableConfiguration(\PDO $pdo): void
             "SELECT 1 FROM information_schema.STATISTICS
              WHERE TABLE_SCHEMA = DATABASE()
                AND TABLE_NAME = 'rencontre'
-               AND INDEX_NAME = 'uq_rencontre_affiche'
-             LIMIT 1"
+               AND INDEX_NAME = 'uq_rencontre_affiche'"
         )->fetchColumn();
-        if (!$existe) {
+        // La date fait partie de la clé : la même affiche revient d'une saison à l'autre.
+        $avecDate = $pdo->query(
+            "SELECT 1 FROM information_schema.STATISTICS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'rencontre'
+               AND INDEX_NAME = 'uq_rencontre_affiche' AND COLUMN_NAME = 'Date'"
+        )->fetchColumn();
+        if (!$avecDate) {
             $pdo->exec(
-                'ALTER TABLE rencontre
-                 ADD UNIQUE KEY uq_rencontre_affiche (Id_EquipeDom, Id_EquipeExt, Phase)'
+                'ALTER TABLE rencontre ' . ($existe ? 'DROP INDEX uq_rencontre_affiche, ' : '') . '
+                 ADD UNIQUE KEY uq_rencontre_affiche (Id_EquipeDom, Id_EquipeExt, Phase, Date)'
             );
         }
     } catch (\PDOException $e) {
@@ -709,6 +732,40 @@ function assurerCascadeMessagerieUtilisateur(\PDO $pdo): void
     } catch (\PDOException $e) {
         error_log('[NIJAC] FK messagerie.Id_Utilisateur → utilisateur (ON DELETE CASCADE) : ' . $e->getMessage());
     }
+}
+
+/**
+ * Début (Y-m-d) de la saison qui contient $date (défaut : aujourd'hui) : dernier passage au début de
+ * phase 1 (`phase1_debut`, MM/JJ ou MM-JJ, EA91, défaut 09/01). Les listes et compteurs « de la
+ * saison » filtrent `Date >= debutSaison()` : les rencontres des saisons passées restent en base.
+ */
+function debutSaison(?string $date = null): string
+{
+    $p1 = getConfig('phase1_debut', '09/01');
+    $m  = (int) substr($p1, 0, 2);
+    $j  = (int) substr($p1, 3, 2);
+    if (!checkdate($m, $j, 2000)) {
+        $m = 9;
+        $j = 1;
+    }
+    $t     = $date === null ? time() : strtotime($date);
+    $annee = (int) date('Y', $t);
+    if ((int) date('n', $t) * 100 + (int) date('j', $t) < $m * 100 + $j) {
+        $annee--;
+    }
+
+    return sprintf('%04d-%02d-%02d', $annee, $m, $j);
+}
+
+/**
+ * [année de début de saison, phase] des équipes nationales en cours, d'après les clés `saison` et
+ * `phase` de la configuration (EA91) : l'import de la phase 2 se prépare avant le 1er janvier.
+ */
+function periodeNationale(): array
+{
+    $annee = (int) substr(getConfig('saison', ''), 0, 4);
+
+    return [$annee ?: (int) substr(debutSaison(), 0, 4), getConfig('phase', '1') === '2' ? 2 : 1];
 }
 
 /**

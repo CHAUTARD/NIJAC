@@ -26,6 +26,7 @@
 - [EN13 – Disponibilités JA](#en13--disponibilités-ja)
 - [EN14 – Nomination JA](#en14--nomination-ja)
 - [EN15 – Centre d'envoi](#en15--centre-denvoi)
+- [EN16 – Mise à jour des JA](#en16--mise-à-jour-des-ja)
 - [EN17 – Statistiques JA](#en17--statistiques-ja)
 - [EN18 – Désidératas club](#en18--désidératas-club)
 - [EN19 – Adresse domicile JA](#en19--adresse-domicile-ja)
@@ -188,6 +189,8 @@ Page d'accueil de l'espace administrateur. Donne accès à tous les écrans de p
 
 | Bouton | Code | Route |
 |--------|------|-------|
+| Mise à jour des JA *(onglet Opérations mensuelles : import du fichier FFTT 102_*.csv, administrateur ; écran EN16)* | EN16 | `jugearbitre/mise-a-jour` |
+| *(la carte affiche la date du dernier import : clé `configuration` `maj_ja_date`, écrite par `POST jugearbitre/maj-terminee`)* | | |
 | Salle | EA81 | `salle` |
 | Import Rencontres Régionales | EA82 | `import-rencontres` |
 | Import Rencontres Nationales | EA83 | `import-rencontres-nat` |
@@ -739,12 +742,12 @@ Ligne de totaux en pied (somme principal, adjoint, total des lignes affichées).
 **Accès :** Administrateur uniquement (filtre `adminauth`) sur toutes les routes · lien depuis E002 (onglet Gestion des tables, après EA94), retour vers `admin-menu#tab-tables`
 
 ### Objectif
-Gérer la table de référence des degrés de la filière juge-arbitre (table `JugeArbitre`, créée et seedée par `initTableConfiguration()` : JA1, JA2, JA3, JAN, JAI).
+Gérer la table de référence des degrés de la filière juge-arbitre (table `JugeArbitre`, créée et seedée par `initTableConfiguration()` : JA1, JA2, JA3, JAN, JAI). La clé `Id_JugeArbitre` est le code lui-même ; EA98 migre l'ancien schéma (Id numérique + colonne `Code`).
 
 ### Champs
 | Champ | Colonne | Règle |
 |-------|---------|-------|
-| Code | `Code` CHAR(3) | Obligatoire, exactement 3 caractères, unique (insensible à la casse) · saisissable en création uniquement (lecture seule en modification, ignoré par le PUT) car il correspond à une colonne TINYINT de `ja` |
+| Code | `Id_JugeArbitre` CHAR(3), clé primaire | Obligatoire, exactement 3 lettres ou chiffres, unique (insensible à la casse) · saisissable en création uniquement (lecture seule en modification, ignoré par le PUT) car il correspond à une colonne TINYINT de `ja` |
 | Libellé | `Libelle` VARCHAR(26) | Obligatoire, 26 car. max |
 | Description | `Description` TEXT | Obligatoire (textarea, pas de limite courte) |
 
@@ -752,7 +755,7 @@ Gérer la table de référence des degrés de la filière juge-arbitre (table `J
 - Liste triable côté client (tri par défaut : code) : Code, Libellé, Description, corbeille
 - Filtre côté client : recherche texte (code + libellé + description) ; compteur de lignes affichées
 - Bouton « Nouveau degré » et clic sur une ligne → modale Bootstrap de saisie ; erreurs serveur affichées dans la modale
-- Suppression : corbeille par ligne, `nijacConfirm(..., {type:'danger'})`
+- Suppression : corbeille par ligne (désactivée, avec info-bulle, si le degré est attribué à au moins un JA), `nijacConfirm(..., {type:'danger'})`
 
 ### Règles de suppression
 - Si `ja` possède une colonne du même nom que le Code (recherche dans `information_schema.COLUMNS`) et qu'au moins un JA a cette colonne à 1 → refus, `{ok:false, msg}` indiquant le nombre de JA concernés
@@ -761,7 +764,7 @@ Gérer la table de référence des degrés de la filière juge-arbitre (table `J
 ### Actions AJAX
 | Méthode | Route | Action |
 |---------|-------|--------|
-| GET | `cra-juge-arbitre/data` | Liste complète `{ok, data}` |
+| GET | `cra-juge-arbitre/data` | Liste complète `{ok, data}` (avec `NbJa` par degré) |
 | POST | `cra-juge-arbitre` | Création (`code`, `libelle`, `description`) |
 | PUT | `cra-juge-arbitre/{id}` | Modification (`libelle`, `description` ; `code` ignoré) |
 | DELETE | `cra-juge-arbitre/{id}` | Suppression (voir règles ci-dessus) |
@@ -817,18 +820,13 @@ Modale Créer/Modifier : 5 cases à cocher **JA1, JA2, JA3, JAN, JAI** (infobull
 - Colonnes attendues : N° licence, Nom, Prénom, Grade, Club, Code postal, Ville
 - Comportement : upsert sur le N° licence
 - Normalisation automatique du nom de ville via la table `laposte`
-- Qualifications (CSV `102_*.csv`, un fichier par grade : `102_*_JA1.csv`, `_JA2`, `_JA3`, `_JAN`…) : **chaque ligne n'affecte que la colonne de son grade**, indépendamment des autres grades. La colonne « Grade Arb/Ja » est convertie par `niveauxJaFftt()` (même mappage que l'import API) en `JA1`/`JA2`/`JA3`/`JAN`/`JAI` ; la ligne positionne uniquement cette colonne : 1 si « Inactivité » = `Actif` (insensible à la casse), 0 sinon. Un JA peut ainsi être inactif en JA1 et actif en JA2/JA3, et importer le fichier JAN après le fichier JA1 n'écrase pas JA1. Lignes sans grade JA reconnu (adjoints `JAAA`/`JAAE`, vide…) ignorées. Un même JA présent sur plusieurs lignes d'un fichier est fusionné par N° licence (à défaut Nom+Prénom) : les clés de grade se cumulent (dernière valeur par colonne), le reste de la fiche suit le grade le plus haut. `maj_bdd` n'écrit en UPDATE que les colonnes grade dont la clé (`ja1`/`ja2`/`ja3`/`jan`/`jai`) est présente dans la ligne (la modale Créer/Modifier envoie toujours les 5) ; en INSERT, colonnes absentes = 0. Les JA absents du fichier restent inchangés.
-- L'import (CSV `102_*.csv` comme API FFTT) ne renseigne pas `Defiscalisation` / `Nationale` / `NumCompteEBP` : ces colonnes, gérées à la main dans la modale, ne sont jamais écrasées par un import (voir action `maj_bdd`). Un JA créé par un import prend `Nationale = 1` (défaut de la table).
-
-### Importer les JA depuis l'API FFTT (par département)
-- `fftt/reset-actif-dept` (`reinitialiserActifDept()`) remet d'abord `JA1`, `JA2`, `JA3`, `JAN`, `JAI` à 0 pour tous les JA du département : un JA non retrouvé n'a plus aucune qualification.
-- Chaque licencié est lu via `xml_licence_b` ; son grade (champ `ja`, à défaut `arb`) est converti en qualifications par un mappage tolérant (`JA1`/`JA 1`/« 1er degré », `JA2`, `JA3`, `JAN`/« National », `JAI`/« International », plusieurs codes possibles). Seuls les licenciés ayant au moins une qualification sont retenus (AR exclus).
-- Pour chaque JA importé (UPDATE ou INSERT) : chaque colonne vaut 1 si l'API indique la qualification, 0 sinon — pas de `JA1 = 1` par défaut, pas de cumul implicite (JA3 seul ne coche pas JA1/JA2). Le rapport (journal, sélection limitrophes) affiche ces qualifications.
+- Qualifications (CSV `102_*.csv`, un fichier par grade : `102_*_JA1.csv`, `_JA2`, `_JA3`, `_JAN`…) : **chaque ligne n'affecte que la colonne de son grade**, indépendamment des autres grades. La colonne « Grade Arb/Ja » est convertie par `niveauxJaFftt()` en `JA1`/`JA2`/`JA3`/`JAN`/`JAI` ; la ligne positionne uniquement cette colonne : 1 si « Inactivité » = `Actif` (insensible à la casse), 0 sinon. Un JA peut ainsi être inactif en JA1 et actif en JA2/JA3, et importer le fichier JAN après le fichier JA1 n'écrase pas JA1. Lignes sans grade JA reconnu (adjoints `JAAA`/`JAAE`, vide…) ignorées. Un même JA présent sur plusieurs lignes d'un fichier est fusionné par N° licence (à défaut Nom+Prénom) : les clés de grade se cumulent (dernière valeur par colonne), le reste de la fiche suit le grade le plus haut. `maj_bdd` n'écrit en UPDATE que les colonnes grade dont la clé (`ja1`/`ja2`/`ja3`/`jan`/`jai`) est présente dans la ligne (la modale Créer/Modifier envoie toujours les 5) ; en INSERT, colonnes absentes = 0. Les JA du grade importé absents du fichier sont mis inactifs pour ce grade (voir EN16).
+- L'import (CSV `102_*.csv`) ne renseigne pas `Defiscalisation` / `Nationale` / `NumCompteEBP` : ces colonnes, gérées à la main dans la modale, ne sont jamais écrasées par un import (voir action `maj_bdd`). Un JA créé par un import prend `Nationale = 1` (défaut de la table).
 
 ### Règles
 - Seuls les JA avec `JA1 = 1` sont proposés à la nomination (EN14)
 - Le département d'un JA est déterminé par le code postal de sa salle principale de club
-- Le sélecteur de département (filtre liste + import FFTT) propose, en plus des départements actifs (`getDeptActifs()`), un groupe **« Départements limitrophes »** alimenté par `getDepartementsLimitrophes()` — liste paramétrable via la clé `departements_limitrophes` en EA91 (par défaut `28,35,53,60,72,78,80,95`). Ce mécanisme est distinct de la règle 76→27 (`regles_departements`, voir EA91) : il permet de gérer des JA rattachés à des départements hors Normandie qui interviennent occasionnellement en Normandie, plutôt qu'une inclusion automatique entre deux départements normands.
+- Le sélecteur de département (filtre liste) propose, en plus des départements actifs (`getDeptActifs()`), un groupe **« Départements limitrophes »** alimenté par `getDepartementsLimitrophes()` — liste paramétrable via la clé `departements_limitrophes` en EA91 (par défaut `28,35,53,60,72,78,80,95`). Ce mécanisme est distinct de la règle 76→27 (`regles_departements`, voir EA91) : il permet de gérer des JA rattachés à des départements hors Normandie qui interviennent occasionnellement en Normandie, plutôt qu'une inclusion automatique entre deux départements normands.
 - La modale Créer/Modifier reprend la case **« Accepte d'arbitrer dans un ou plusieurs départements voisins »** d'EN22 (case maîtresse + sélection des départements). La sélection est filtrée : seuls les départements **voisins de région du champ « Exerce dans »** sont proposés (`voisinsParDept` = `getLimitrophesRegion()` par département actif, injecté en JS ; `njaMajArbVoisins()` masque et décoche les cases non voisines, se recalcule au `change` du département et au chargement d'une fiche). Le corps de la fiche part par `maj_bdd`, puis, une fois l'enregistrement confirmé, la préférence est envoyée par un second POST vers l'action `sauvegarder_arbitrage_voisins` d'EN22 (endpoint partagé, `maj_bdd` n'écrit pas ces colonnes) — un échec de ce second appel n'annule pas l'enregistrement du reste de la fiche (toast d'avertissement).
 - Colonnes `ja.ArbitreAutresDepts` / `ja.DeptsArbitrage` supposées présentes en base (créées en production ; plus d'auto-migration côté contrôleur).
 
@@ -1066,25 +1064,44 @@ Renseigner le champ `ja.NumCompteEBP` (n° de compte fournisseur dans le logicie
 ### Interface
 Motif partagé **liste + panneau d'édition** (`asset/css/nijac-liste-edit.css`).
 
-- **Volet liste** (gauche) : table triable des JA du périmètre. Bandeau de filtres au style comboboxes « label en encoche » de EN11 (`#menu-strip` + `.combo-field`) : recherche nom/prénom, **Compte EBP** (tous / sans compte [défaut] / avec compte), **Défisc.** (tous / oui / non), **JA1** (tous [défaut] / oui / non), bouton de réinitialisation ; badge `affichés / total`.
-  Colonnes : Nom, Prénom, **JA1** (Oui/Non), **Défisc.** (Oui/Non), puis — **uniquement pour les JA ayant demandé la défiscalisation** (`ja.Defiscalisation = 1`) — **Km total** (somme de `nomination.Kilometre` sur toutes les nominations du JA en base), **CV** (`ja.PuissanceFiscale`), **Énergie** (`ja.VehiculeElectrique` → `Therm.` / `Élec.`) — puis N° compte EBP. Lignes des JA inactifs grisées.
+- **Volet liste** (gauche) : table triable des JA du périmètre. Bandeau de filtres au style comboboxes « label en encoche » de EN11 (`#menu-strip` + `.combo-field`) : recherche nom/prénom, **Année civile** (années présentes dans `rencontre`, année fiscale `annee_fiscale` par défaut ; totaux et exports portent sur cette année), **Compte EBP** (tous / sans compte [défaut] / avec compte), **Défisc.** (tous / oui / non), **JA Actif** (tous / oui [défaut] / non), **Total dû** (tous [défaut] / = 0 / > 0 ; choisir « > 0 » remet **JA Actif** et **Compte EBP** sur tous), bouton de réinitialisation ; badge `affichés / total`.
+  Colonnes : Nom, Prénom, **JA Actif** (qualifications 1, 2, 3, N, I ou Non), **Défisc.** (Oui/Non), **Km total** (tous les JA : somme de `nomination.Kilometre` des rencontres CRA de l'année civile choisie), puis — **uniquement pour les JA ayant demandé la défiscalisation** (`ja.Defiscalisation = 1`) — **CV** (`ja.PuissanceFiscale`), **Énergie** (`ja.VehiculeElectrique` → `Therm.` / `Élec.`) — puis N° compte EBP. Lignes des JA inactifs grisées.
 - **Volet édition** (droite) : sur sélection d'une ligne, Nom / Prénom / JA1 en lecture seule, rappel défiscalisation (`n CV · thermique|électrique · n km cumulés`) le cas échéant, champ **N° de compte EBP** (vide = efface) + bouton **Enregistrer**.
 - **Importer CSV** (bouton du bandeau liste) : fichier `.csv`, deux colonnes — « nom + prénom » et « n° de compte EBP » — dans un **ordre indifférent** (la colonne 100 % chiffres est prise pour le compte, l'autre pour le nom), séparateur `;` ou `,` ; lignes d'en-tête / sous-totaux (0 ou 2 colonnes numériques) ignorées. Compte-rendu dans un encart, **lignes sans correspondance en tête** : chaque nom sans correspondance (et chaque cas ambigu) est cliquable → filtre la liste sur le nom de famille pour retrouver et compléter le JA manuellement.
-- **Exporter CSV** (bouton du bandeau liste) : télécharge `comptes_ebp_ja.csv` — uniquement les JA défiscalisés avec un kilométrage arbitré > 0.
+- **Exporter CSV** (bouton du bandeau liste) : télécharge `comptes_ebp_ja_<année>.csv` — uniquement les JA défiscalisés avec un kilométrage arbitré > 0 dans l'année civile choisie.
 
 ### Actions AJAX
 | Action | Méthode | Description |
 |--------|---------|-------------|
-| `ja-sans-compte` | GET | Liste des JA du périmètre sans `NumCompteEBP` (ou tous avec `?tous=1`) ; inclut `Defiscalisation`, `PuissanceFiscale`, `VehiculeElectrique` et `KmTotal` (SUM des `nomination.Kilometre` du JA) |
+| `ja-sans-compte` | GET | Liste des JA du périmètre sans `NumCompteEBP` (ou tous avec `?tous=1`) ; inclut `Defiscalisation`, `PuissanceFiscale`, `VehiculeElectrique` et `KmTotal` (SUM des `nomination.Kilometre` du JA sur l'année civile `?annee`, défaut `annee_fiscale`) |
 | `maj-compte` | POST | Mise à jour manuelle du `NumCompteEBP` d'un JA (`id_ja`, `num_compte` ; vide = efface) |
 | `import-ebp` | POST | Import CSV : rapproche chaque ligne avec un JA du périmètre sur le nom normalisé (sans accents, casse et espaces multiples ignorés, `NOM Prénom` et `Prénom NOM` testés) et renseigne le compte ; renvoie le détail ligne à ligne (`maj` / `inchange` / `introuvable` / `ambigu`) |
-| `export-csv` | GET | Renvoie le CSV `compte;nom` (en-tête `compte;nom`, `NOM` en majuscules + `Prénom`) des JA du périmètre **défiscalisés** (`Defiscalisation = 1`) ayant un **kilométrage arbitré > 0** (SUM `nomination.Kilometre`) — `NumCompteEBP` éventuellement vide ; réimportable tel quel ; téléchargement déclenché côté client, fichier `comptes_ebp_ja.csv` |
+| `export-csv` | GET | Renvoie le CSV `compte;nom` (en-tête `compte;nom`, `NOM` en majuscules + `Prénom`) des JA du périmètre **défiscalisés** (`Defiscalisation = 1`) ayant un **kilométrage arbitré > 0** (SUM `nomination.Kilometre`) sur l'année civile `?annee` — `NumCompteEBP` éventuellement vide ; réimportable tel quel ; téléchargement déclenché côté client, fichier `comptes_ebp_ja_<année>.csv` |
 
 ### Rapprochement des noms (`import-ebp`)
 - Normalisation : accents retirés, majuscules, tout caractère non alphanumérique → espace simple.
 - Index construit sur `NOM Prénom` **et** `Prénom NOM` de chaque JA du périmètre.
 - 1 seul JA correspondant → `UPDATE` (ou `inchange` si déjà la même valeur) ; 0 → `introuvable` ; ≥ 2 → `ambigu` (non modifié).
 - Les espaces ne sont pas supprimés (« LE ROY » ≠ « LEROY ») : un écart de graphie (ex. « JEANCLAUDE » collé côté EBP vs « Jean-Claude » en base) reste `introuvable`, à corriger via la saisie manuelle.
+
+---
+
+## EN16 – Mise à jour des JA
+
+**Fichier :** `JugearbitreController::miseAJour()`, vue `maj_ja_index.php`, route `jugearbitre/mise-a-jour`  
+**Accès :** Administrateur (`adminauth`) · carte « Mise à jour des JA » d'E002, onglet Opérations mensuelles
+
+### Interface
+- Date du dernier import (`configuration` `maj_ja_date`)
+- Marche à suivre pour obtenir le fichier 102 sur le SPID FFTT
+- Choix du fichier : analyse (progression, journal), confirmation des grades lus avant l'enregistrement, puis lien vers la liste des JA (EN11)
+- Le grade est lu ligne par ligne dans la colonne « Grade Arb/Ja » (aucun grade de juge-arbitre : refus, rien n'est modifié). À l'enregistrement, pour chaque grade présent, les JA de ce grade absents du fichier sont mis inactifs, dans les départements actifs seulement (département du club, à défaut du code postal ; les départements limitrophes ne changent pas) (`maj-bdd`, `reset_grade`, administrateur) ; les autres grades ne changent pas
+- JA déjà en base dont le code postal ou la ville diffère du fichier : liste déroulante avant tout enregistrement (conserver l'adresse actuelle — par défaut —, adresse du fichier, ou autre commune du même code postal) ; case « Prendre l'adresse du fichier pour toutes les lignes ». Une différence de casse, d'accents, de tirets ou « Saint » / « St » ne compte pas ; une adresse vide dans le fichier ne remplace jamais l'adresse en base
+- Plusieurs communes possibles pour un JA : elles sont proposées dans la même liste (nouveaux JA compris) ; sans choix, le JA est enregistré sans commune
+
+### Traitement
+- POST `jugearbitre/import-excel` (lecture du CSV), `laposte/recherche-laposte` (communes), `jugearbitre/maj-bdd` (écriture), puis `jugearbitre/maj-terminee` si aucune erreur
+- Règles d'import (colonnes, grades) : voir EN11 « Import Excel »
 
 ---
 
@@ -1290,7 +1307,7 @@ Les actions `rencontres_journee` et `sauvegarder_dispo_journee` du fichier legac
 - Filtres : Département (clubs actifs + option combinée « 76 + 27 » ; combo large de 260 px, **présélectionné sur le département de l'utilisateur connecté** — 76 et 27 → « 76 + 27 », sinon « Tous » si absent de la liste), Division, Poule, Journée, Date, **Forfait** (Tous / Oui = `Forfait` 1 ou 2 / Non = 0, remis à « Tous » par le bouton de réinitialisation), recherche Équipe (domicile ou extérieure).
 - Liste triée par **Phase, Journée, Poule** ; colonnes (toutes triables au clic d'en-tête) : `Id_Rencontre`, Date, Heure, Poule, Journée, Phase, Division, Domicile, Extérieur, Id_Salle, **Arbitrage** (`CRA`/`Club` selon `rencontre.ArbitrageCRA`), Commentaire. Pas de colonne Forfait : une rencontre en forfait affiche une pastille orange « FORFAIT » juste après le nom de l'équipe forfait (colonne Domicile si `Forfait` = 1, Extérieur si 2 ; nom via `.text()`, pastille en élément séparé) ; le tri de ces deux colonnes se fait sur le nom seul (`data-sort`), sans la pastille. Ligne d'une rencontre en forfait sur fond orange clair (`tr-forfait`, survol plus soutenu, liseré gauche orange), comme EN28 ; la ligne sélectionnée garde son bleu. Avant EA98 (`rencontreAForfait()` faux), `data()` renvoie `0 AS Forfait` : aucune pastille, filtre « Oui » vide.
 - Panneau d'édition : Date/Heure/Poule/Journée/Phase, équipes domicile/extérieure, salle, arbitrage obligatoire, **Équipe qui supporte les frais du JA** (`rencontre.Frais` ; options « Dom — club recevant (par défaut) » / « Ext — Extérieur : club visiteur », valeurs envoyées `Dom`/`Ext`), **Forfait** (Non / Équipe domicile / Équipe extérieure), commentaire ; libellé de l'affiche « Dom **vs** Ext ».
-- Bouton « Doublons » : n'affiche que les rencontres en doublon d'affiche — `GROUP BY Id_EquipeDom, Id_EquipeExt, Phase HAVING COUNT(*)>1` (une affiche ne se joue qu'une fois par phase, quelles que soient la date/l'heure/la journée/la poule).
+- Bouton « Doublons » : n'affiche que les rencontres en doublon d'affiche — `GROUP BY Id_EquipeDom, Id_EquipeExt, Phase, saison HAVING COUNT(*)>1` (une affiche ne se joue qu'une fois par phase d'une saison, quelles que soient la date/l'heure/la journée/la poule).
 - Suppression d'une rencontre (refusée si un JA y est déjà nommé — message renvoyant à EN14 — ou si des JA ont répondu à ses disponibilités).
 
 ### Champ Frais
@@ -1420,7 +1437,7 @@ Les valeurs de péage et de kilomètres saisies mais **non comptées** sont gris
 Contrôle serveur strict (`controlerFrais()`), avant toute lecture ou écriture en base : **péage** = décimal positif (virgule ou point acceptés, 2 décimales au maximum) **≤ 500 €** ; **kilomètres** = entier positif **≤ 2000** ; champ vide = 0. Messages : « Péage invalide : montant positif en euros, 2 décimales au maximum. », « Le péage ne peut pas dépasser 500 €. », « Kilomètres invalides : nombre entier positif attendu. », « Les kilomètres ne peuvent pas dépasser 2000 km. ». Les champs de la popup portent les mêmes bornes (`min=0`, `max=500` / `max=2000`).
 
 ### Mise à jour FFTT 131
-Bouton **Mise à jour FFTT 131** (bandeau de filtres, premier élément à gauche) → popup, même patron d'interface que l'import des JA depuis l'API FFTT d'EN11 (analyse, compteurs, journal des traitements, résumé final) : (1) explications + lien « Comment obtenir le fichier ? » ouvrant l'aide `asset/aide/import-131.html` (même mécanisme que l'aide 102 d'EN11 : fenêtre séparée, étapes SPID → Éditions → « 131 - Activités détaillées des arbitres », Organismes = départements concernés / Normandie / Tous, N° club et N° licence vides, Format Excel, Générer, enregistrer `131_JJMMAAAAhhmmss.xlsx` ; aide explicative seule, sans sélection de fichier) ; (2) **fichiers présents sur le serveur** (GET `f131/fichier`, à chaque ouverture de la popup) : liste de tous les `131_*.xlsx` du dossier `Importation/` (temporaires Excel `~$*` ignorés), du plus récent au plus ancien, avec nom, taille et date de modification, le plus récent marqué « utilisé par Analyser », et, **pour un administrateur seulement**, un bouton **Supprimer** (poubelle) par ligne : confirmation `nijacConfirm` (type danger) puis POST `f131/supprimer` (un fichier par appel) et rafraîchissement de la liste ; sinon « Aucun fichier 131_*.xlsx dans Importation » ; (3) bouton **Parcourir…** : choix du `.xlsx` sur le poste puis dépôt immédiat sur le serveur (POST `f131/televerser`, enregistré sous `Importation/131_<jjmmaaaaHHMMSS>.xlsx`, nom généré par le serveur ; aucun ancien fichier supprimé automatiquement), toast « Fichier déposé », puis rafraîchissement de l'étape 2 ; (4) **Analyser** (POST `f131/apercu`, sans paramètre ; désactivé s'il n'y a aucun fichier serveur) : analyse **toujours le fichier du serveur** (le plus récent), aucun fichier n'est posté par le navigateur, **aucune écriture en base** (ni nomination, ni table) ; une analyse **réussie** efface les anciens journaux CSV de `_Suivi/` (voir « Journal CSV »). Contrôles au dépôt : `.xlsx`, MIME xlsx/zip (finfo), 5 Mo max, classeur reconnu par le lecteur Xlsx ; à l'analyse : nom `131_[0-9A-Za-z_-]+.xlsx`, fichier ordinaire (pas de lien) dont le `realpath` est dans `Importation/`, 5 Mo max, ouverture réelle par PhpSpreadsheet (lecteur Xlsx imposé), en-têtes obligatoires. `Importation/` n'est jamais servi en HTTP (`.htaccess` : `RewriteRule ^Importation/ - [F,L]`). Refus « Colonne nomination.F131 absente : chargez l'écran EA98 » tant que la colonne n'existe pas (le bouton reste affiché).
+Bouton **Mise à jour FFTT 131** (bandeau de filtres, premier élément à gauche) → popup, même patron d'interface que l'import du fichier 102 d'EN16 (analyse, compteurs, journal des traitements, résumé final) : (1) explications + lien « Comment obtenir le fichier ? » ouvrant l'aide `asset/aide/import-131.html` (même mécanisme que l'ancienne aide 102 : fenêtre séparée, étapes SPID → Éditions → « 131 - Activités détaillées des arbitres », Organismes = départements concernés / Normandie / Tous, N° club et N° licence vides, Format Excel, Générer, enregistrer `131_JJMMAAAAhhmmss.xlsx` ; aide explicative seule, sans sélection de fichier) ; (2) **fichiers présents sur le serveur** (GET `f131/fichier`, à chaque ouverture de la popup) : liste de tous les `131_*.xlsx` du dossier `Importation/` (temporaires Excel `~$*` ignorés), du plus récent au plus ancien, avec nom, taille et date de modification, le plus récent marqué « utilisé par Analyser », et, **pour un administrateur seulement**, un bouton **Supprimer** (poubelle) par ligne : confirmation `nijacConfirm` (type danger) puis POST `f131/supprimer` (un fichier par appel) et rafraîchissement de la liste ; sinon « Aucun fichier 131_*.xlsx dans Importation » ; (3) bouton **Parcourir…** : choix du `.xlsx` sur le poste puis dépôt immédiat sur le serveur (POST `f131/televerser`, enregistré sous `Importation/131_<jjmmaaaaHHMMSS>.xlsx`, nom généré par le serveur ; aucun ancien fichier supprimé automatiquement), toast « Fichier déposé », puis rafraîchissement de l'étape 2 ; (4) **Analyser** (POST `f131/apercu`, sans paramètre ; désactivé s'il n'y a aucun fichier serveur) : analyse **toujours le fichier du serveur** (le plus récent), aucun fichier n'est posté par le navigateur, **aucune écriture en base** (ni nomination, ni table) ; une analyse **réussie** efface les anciens journaux CSV de `_Suivi/` (voir « Journal CSV »). Contrôles au dépôt : `.xlsx`, MIME xlsx/zip (finfo), 5 Mo max, classeur reconnu par le lecteur Xlsx ; à l'analyse : nom `131_[0-9A-Za-z_-]+.xlsx`, fichier ordinaire (pas de lien) dont le `realpath` est dans `Importation/`, 5 Mo max, ouverture réelle par PhpSpreadsheet (lecteur Xlsx imposé), en-têtes obligatoires. `Importation/` n'est jamais servi en HTTP (`.htaccess` : `RewriteRule ^Importation/ - [F,L]`). Refus « Colonne nomination.F131 absente : chargez l'écran EA98 » tant que la colonne n'existe pas (le bouton reste affiché).
 
 **Limites de lecture** (`lire131()`, avant analyse) : taille **décompressée** de l'archive xlsx contrôlée par `ZipArchive` AVANT tout chargement (somme des `size` des entrées ≤ 50 Mo, sinon « Fichier 131 trop volumineux une fois décompressé (50 Mo maximum). ») ; au plus **20 000 lignes** chargées (filtre de lecture PhpSpreadsheet, rien n'est lu au-delà) — au-delà : « Fichier 131 trop long : plus de 20 000 lignes. Aucune ligne n'a été analysée. » Un fichier 131 normal n'est pas concerné.
 
@@ -1820,13 +1837,15 @@ Importer les rencontres de la saison régionale directement depuis l'API FFTT (S
 | `import-rencontres/designer-arbitre` | POST | Désigne un JA du club recevant sur une rencontre passée sans nomination et envoie sa convocation |
 
 ### Règles
-- Les doublons (même Date + équipe domicile + équipe visiteur) sont ignorés silencieusement ; un 2ᵉ test bloque aussi la recréation d'une affiche déjà présente pour la même poule/journée à une autre date (rencontre reprogrammée)
-- **Anti-doublon en base (anti-course)** : la table `rencontre` porte une clé `UNIQUE uq_rencontre_affiche (Id_EquipeDom, Id_EquipeExt, Phase)` posée par `initTableConfiguration()`, et l'`INSERT` est un `INSERT … ON DUPLICATE KEY UPDATE Date=VALUES(Date), Heure=VALUES(Heure), Poule=VALUES(Poule), Journee=VALUES(Journee)`. Sans elle, deux exécutions concurrentes de `importer-division` (double-clic, rejeu réseau, ou import EA83 sur la même division N*) passaient chacune le `SELECT` de dédup avant l'`INSERT` de l'autre et inséraient deux lignes identiques à l'`Id_Rencontre` près. Purge prod des doublons pré-existants + pose de la clé : `SQL/2026-09_uq_rencontre_affiche.sql`.
+- Les doublons (même Date + équipe domicile + équipe visiteur) sont ignorés silencieusement ; un 2ᵉ test bloque aussi la recréation d'une affiche déjà présente pour la même phase de la même saison à une autre date (rencontre reprogrammée)
+- **Anti-doublon en base (anti-course)** : la table `rencontre` porte une clé `UNIQUE uq_rencontre_affiche (Id_EquipeDom, Id_EquipeExt, Phase, Date)` posée par `initTableConfiguration()`, et l'`INSERT` est un `INSERT … ON DUPLICATE KEY UPDATE Date=VALUES(Date), Heure=VALUES(Heure), Poule=VALUES(Poule), Journee=VALUES(Journee)`. Sans elle, deux exécutions concurrentes de `importer-division` (double-clic, rejeu réseau, ou import EA83 sur la même division N*) passaient chacune le `SELECT` de dédup avant l'`INSERT` de l'autre et inséraient deux lignes identiques à l'`Id_Rencontre` près. Purge prod des doublons pré-existants + pose de la clé : `SQL/2026-09_uq_rencontre_affiche.sql`.
 - La désignation directe (`designer-arbitre`) n'est pas restreinte aux divisions R3M/R4M : elle apparaît sur **toute** rencontre passée (`dateEstDepassee`) sans nomination (`NbNominations = 0`), quelle que soit la division — l'admin choisit alors un JA actif du club recevant (`candidats-arbitre`), qui reçoit sa convocation immédiatement. Elle ne dépend pas de `ArbitrageCRA` : c'est un rattrapage manuel de rencontre oubliée, distinct du circuit normal EN14/EN25
 
 ---
 
 ## EA83 – Import Rencontres Nationales
+
+**Historique :** `equipe_nationale` garde une ligne par équipe, saison (`Saison`, année de début) et phase (`Phase`), clé `uq_nom_div (Nom, Division, Saison, Phase)` (colonnes ajoutées par EA98). EA83 lit et écrit la période des clés `saison` / `phase` de la configuration (`periodeNationale()`, affichée sur l'écran) : passer `phase` à 2 en EA91 avant l'import de la phase 2. Le club d'une équipe est repris par son nom des périodes précédentes. Les rencontres nationales créées portent cette phase. EA82 écrit la saison de la rencontre et la phase choisie ; EN26 compte la période la plus récente importée.
 
 **Fichier :** `ImportRencontresNatController.php`  
 **Accès :** Administrateur uniquement
@@ -1928,7 +1947,7 @@ POULE 1
 ### Règle spécifique
 Seules les rencontres où l'équipe à domicile est associée à un club de la région sont importées ; l'équipe
 adverse peut être normande ou hors région. Les rencontres déjà présentes (même date + mêmes équipes) sont ignorées.
-Même filet anti-course qu'EA82 : clé `UNIQUE uq_rencontre_affiche (Id_EquipeDom, Id_EquipeExt, Phase)` + `INSERT … ON DUPLICATE KEY UPDATE`.
+Même filet anti-course qu'EA82 : clé `UNIQUE uq_rencontre_affiche (Id_EquipeDom, Id_EquipeExt, Phase, Date)` + `INSERT … ON DUPLICATE KEY UPDATE`.
 L'ordre des rencontres (ex. `1-8 / 2-7 / 3-6 / 4-5`) est un ordre générique de rang appliqué à chaque poule
 (division/poule/rang enregistrés dans `equipe_nationale`) — pas de date par rencontre individuelle dans le
 fichier, seulement une date par journée.
@@ -1959,6 +1978,8 @@ seul l'appel qui liste les noms de fichiers y est soumis.
 ---
 
 ## EA84 – Calendrier championnat régional
+
+**Filtres de la liste :** Saison (saison en cours présélectionnée) et Phase. Calculées par `data` à partir de la date (`debutSaison()`, `phase2_debut` / `phase2_fin`) ; aucune colonne en base.
 
 **Fichier :** `CompetitionRegionaleController` (CI4), vue `competition_regionale_index.php`, route `competition-regionale`
 **Accès :** Administrateur uniquement (filtre `adminauth`)
@@ -1993,14 +2014,15 @@ Gérer le calendrier (date et heure) des rencontres du championnat régional, ta
 **Accès :** Administrateur uniquement
 
 ### Objectif
-Préparer l'application pour une nouvelle saison : sauvegarde SQL puis vidage des tables de jeu, ou restauration depuis une sauvegarde.
+Préparer l'application pour une nouvelle saison : sauvegarde SQL (aucune table n'est vidée, les JA restent actifs), ou restauration depuis une sauvegarde.
 
 ### Fonctions disponibles
 
-#### 1. Sauvegarde + nettoyage de phase
+#### 1. Nouvelle saison
 - Génère un fichier SQL dans `/SQL/` (horodaté)
-- Désactive tous les JA (`JA1 = 0`)
-- Vide les tables : `disponible`, `equipe`, `rencontre`, `nomination`
+- **Aucune table n'est vidée** : rencontres, nominations, disponibilités, équipes et calendrier sont conservés ; les écrans filtrent la saison et la phase. Les JA gardent leur état (mise à jour par EN16)
+- Supprime les fichiers `.xlsx` de `Importation/Rencontres`
+- La carte est dans l'onglet **Fin de saison** (« Nouvelle saison ») ; l'onglet **Fin de phase** n'est qu'un rappel des opérations
 - Nécessite une confirmation admin
 
 #### 2. Sauvegarde totale
@@ -2184,7 +2206,7 @@ Définir les divisions sportives et leur niveau hiérarchique, utilisés pour cl
 - `rencontre` n'a pas de colonne `Division` : le lien passe par `rencontre.Id_EquipeDom → equipe.Division → division.Division`.
 - `rencontre.Frais` (`ENUM('Dom','Ext')`, défaut `Dom`, après `ArbitrageCRA`) : équipe supportant les frais du JA, édité dans EN23.
 - `rencontre.Forfait` (`TINYINT(1) NOT NULL DEFAULT 0`, après `Frais`) : 0 = Non, 1 = forfait équipe domicile, 2 = forfait équipe extérieure, lu/écrit par EN23 et lu par EN28 seulement si présent (`rencontreAForfait()`), créé par `initTableConfiguration()` (EA98). Seul porteur du forfait (aucune colonne forfait dans `nomination`).
-- `rencontre` porte aussi une clé `UNIQUE uq_rencontre_affiche (Id_EquipeDom, Id_EquipeExt, Phase)` (posée par `initTableConfiguration()`) : anti-doublon d'affiche pour les imports EA82/EA83, c'est l'invariant qu'utilise déjà le bouton « Doublons » d'EN23. `Id_EquipeExt` NULL (exempt / bye) : MySQL autorise plusieurs NULL dans un index UNIQUE, aucune collision.
+- `rencontre` porte aussi une clé `UNIQUE uq_rencontre_affiche (Id_EquipeDom, Id_EquipeExt, Phase, Date)` (posée par `initTableConfiguration()`) : anti-doublon d'affiche pour les imports EA82/EA83, c'est l'invariant qu'utilise déjà le bouton « Doublons » d'EN23. `Id_EquipeExt` NULL (exempt / bye) : MySQL autorise plusieurs NULL dans un index UNIQUE, aucune collision.
 
 ---
 

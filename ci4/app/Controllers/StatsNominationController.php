@@ -66,6 +66,7 @@ class StatsNominationController extends BaseController
                 LEFT JOIN disponible d_n ON d_n.Id_Disponible = n.Id_Disponible
                 LEFT JOIN ja ja_n        ON ja_n.Id_JA        = d_n.Id_JA
                 WHERE SUBSTRING(ed.Id_Club, 3, 2) IN ($ph)
+                  AND r.Date >= '" . debutSaison() . "'
                 ORDER BY r.Journee, r.Date, dv.Ord, r.Poule, r.Id_Rencontre
             ");
             $stmt->execute($depts);
@@ -87,6 +88,7 @@ class StatsNominationController extends BaseController
                 FROM nomination n
                 JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
                 JOIN ja           ON ja.Id_JA        = d.Id_JA
+                JOIN rencontre r  ON r.Id_Rencontre  = n.Id_Rencontre AND r.Date >= '" . debutSaison() . "'
                 WHERE ja.CodeDept IN ($phLigue)
                 GROUP BY ja.Id_JA
                 ORDER BY ja.CodeDept, Nb DESC, ja.Nom, ja.Prenom
@@ -95,8 +97,7 @@ class StatsNominationController extends BaseController
             $compteurs = $stmt->fetchAll();
 
             // Cartouche « JA sans nomination » : JA actifs (JA1 = 1, comme les JA nominables ailleurs)
-            // exerçant dans un département de la ligue (ja.CodeDept) sans aucune nomination (la table `nomination`
-            // ne contient que la saison en cours). Le regroupement par département est fait côté client.
+            // exerçant dans un département de la ligue (ja.CodeDept) sans aucune nomination sur la saison en cours. Le regroupement par département est fait côté client.
             $stmt = $pdo->prepare("
                 SELECT ja.Id_JA, ja.Nom, ja.Prenom, ja.CodeDept
                 FROM ja
@@ -105,6 +106,7 @@ class StatsNominationController extends BaseController
                   AND NOT EXISTS (
                       SELECT 1 FROM nomination n
                       JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
+                      JOIN rencontre r  ON r.Id_Rencontre  = n.Id_Rencontre AND r.Date >= '" . debutSaison() . "'
                       WHERE d.Id_JA = ja.Id_JA
                   )
                 ORDER BY ja.CodeDept, ja.Nom, ja.Prenom
@@ -118,8 +120,8 @@ class StatsNominationController extends BaseController
             // et cumul péages / km de leurs nominations (arbitrage CRA, saison en cours).
             $stmt = $pdo->prepare("
                 SELECT ja.Id_JA, ja.Nom, ja.Prenom, ja.CodeDept, ja.PuissanceFiscale, ja.VehiculeElectrique,
-                       COALESCE(SUM(CASE WHEN r.ArbitrageCRA = 1 THEN n.Peage     END), 0) AS Peage,
-                       COALESCE(SUM(CASE WHEN r.ArbitrageCRA = 1 THEN n.Kilometre END), 0) AS Kilometre
+                       COALESCE(SUM(CASE WHEN r.ArbitrageCRA = 1 AND r.Date >= '" . debutSaison() . "' THEN n.Peage     END), 0) AS Peage,
+                       COALESCE(SUM(CASE WHEN r.ArbitrageCRA = 1 AND r.Date >= '" . debutSaison() . "' THEN n.Kilometre END), 0) AS Kilometre
                 FROM ja
                 LEFT JOIN disponible d ON d.Id_JA = ja.Id_JA
                 LEFT JOIN nomination n ON n.Id_Disponible = d.Id_Disponible
@@ -128,6 +130,7 @@ class StatsNominationController extends BaseController
                   AND (ja.Defiscalisation = 1
                        OR EXISTS (SELECT 1 FROM disponible d2
                                   JOIN nomination n2 ON n2.Id_Disponible = d2.Id_Disponible AND n2.Defiscalisation = 1
+                                  JOIN rencontre r2 ON r2.Id_Rencontre = n2.Id_Rencontre AND r2.Date >= '" . debutSaison() . "'
                                   WHERE d2.Id_JA = ja.Id_JA))
                 GROUP BY ja.Id_JA, ja.Nom, ja.Prenom, ja.CodeDept, ja.PuissanceFiscale, ja.VehiculeElectrique
                 ORDER BY ja.CodeDept, ja.Nom, ja.Prenom
@@ -150,8 +153,12 @@ class StatsNominationController extends BaseController
             // Faites (NbNom) = toutes les nominations sur une rencontre déjà jouée (r.Date <= CURDATE()),
             // arbitrage CRA ET arbitrage club, servant à l'écart et aux totaux ; NbClub = part en arbitrage
             // club (r.ArbitrageCRA = 0, colonne NOT NULL DEFAULT 1), détail informatif déjà inclus dans NbNom.
-            // La table `rencontre` ne contient que la saison en cours.
+            // Seule la saison en cours est comptée (debutSaison()).
             // Non restreintes au périmètre : c'est un indicateur de complétude du club.
+            // Écarte les équipes dont toutes les rencontres datent de saisons passées (gardées par EA85) ;
+            // une équipe sans aucune rencontre (calendrier pas encore importé) reste comptée.
+            $rencontreEquipe = 'SELECT 1 FROM rencontre re WHERE equipe.Id_Equipe IN (re.Id_EquipeDom, re.Id_EquipeExt)';
+            $equipeEnCours   = "(NOT EXISTS ($rencontreEquipe) OR EXISTS ($rencontreEquipe AND re.Date >= '" . debutSaison() . "'))";
             $coefReg = (int) getConfig('nombre_arbitrage_regional', '5');
             $coefNat = (int) getConfig('nombre_arbitrage_national', '7');
 
@@ -171,16 +178,18 @@ class StatsNominationController extends BaseController
                 FROM Club c
                 JOIN (
                     SELECT Id_Club, COUNT(*) nb FROM equipe
-                    WHERE Division NOT LIKE 'N%' GROUP BY Id_Club
+                    WHERE Division NOT LIKE 'N%' AND $equipeEnCours GROUP BY Id_Club
                 ) er ON er.Id_Club = c.Id_Club
                 LEFT JOIN (
-                    SELECT Id_Club, COUNT(*) nb FROM equipe_nationale GROUP BY Id_Club
+                    SELECT Id_Club, COUNT(*) nb FROM equipe_nationale
+                    WHERE Saison * 10 + Phase = (SELECT MAX(Saison * 10 + Phase) FROM equipe_nationale) GROUP BY Id_Club
                 ) en ON en.Id_Club = c.Id_Club
                 LEFT JOIN (
                     SELECT ja.Id_Club, COUNT(*) nb
                     FROM nomination n
                     JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
                     JOIN ja           ON ja.Id_JA        = d.Id_JA
+                    JOIN rencontre r  ON r.Id_Rencontre  = n.Id_Rencontre AND r.Date >= '" . debutSaison() . "'
                     GROUP BY ja.Id_Club
                 ) nm ON nm.Id_Club = c.Id_Club
                 WHERE SUBSTRING(c.Id_Club, 3, 2) IN ($ph)
@@ -204,10 +213,11 @@ class StatsNominationController extends BaseController
                 FROM Club c
                 LEFT JOIN (
                     SELECT Id_Club, COUNT(*) nb FROM equipe
-                    WHERE Division NOT LIKE 'N%' GROUP BY Id_Club
+                    WHERE Division NOT LIKE 'N%' AND $equipeEnCours GROUP BY Id_Club
                 ) er ON er.Id_Club = c.Id_Club
                 LEFT JOIN (
-                    SELECT Id_Club, COUNT(*) nb FROM equipe_nationale GROUP BY Id_Club
+                    SELECT Id_Club, COUNT(*) nb FROM equipe_nationale
+                    WHERE Saison * 10 + Phase = (SELECT MAX(Saison * 10 + Phase) FROM equipe_nationale) GROUP BY Id_Club
                 ) en ON en.Id_Club = c.Id_Club
                 LEFT JOIN (
                     SELECT ja.Id_Club, COUNT(*) nb, SUM(r.ArbitrageCRA = 0) nbClub
@@ -215,7 +225,7 @@ class StatsNominationController extends BaseController
                     JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
                     JOIN ja           ON ja.Id_JA        = d.Id_JA
                     JOIN rencontre r  ON r.Id_Rencontre  = n.Id_Rencontre
-                    WHERE r.Date <= CURDATE()
+                    WHERE r.Date <= CURDATE() AND r.Date >= '" . debutSaison() . "'
                     GROUP BY ja.Id_Club
                 ) nm ON nm.Id_Club = c.Id_Club
                 WHERE SUBSTRING(c.Id_Club, 3, 2) IN ($ph)
@@ -296,7 +306,7 @@ class StatsNominationController extends BaseController
                 JOIN equipe ed    ON ed.Id_Equipe    = r.Id_EquipeDom
                 JOIN division dv  ON dv.Division     = ed.Division
                 LEFT JOIN equipe ee ON ee.Id_Equipe  = r.Id_EquipeExt
-                WHERE ja.Id_JA = ? AND ja.CodeDept IN ($phLigue)
+                WHERE ja.Id_JA = ? AND ja.CodeDept IN ($phLigue) AND r.Date >= '" . debutSaison() . "'
                 ORDER BY r.Date, r.Heure, r.Id_Rencontre
             ");
             $stmt->execute(array_merge([$idJa], $deptsLigue));

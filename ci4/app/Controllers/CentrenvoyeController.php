@@ -327,6 +327,7 @@ class CentrenvoyeController extends BaseController
                 LEFT JOIN disponible d  ON d.Id_Disponible  = n.Id_Disponible
                 LEFT JOIN ja j          ON j.Id_JA = d.Id_JA AND j.JA1 = 1
                 WHERE SUBSTRING(ed.Id_Club, 3, 2) IN ($ph)
+                  AND r.Date >= '" . debutSaison() . "'
                 GROUP BY r.Journee, r.Date
                 ORDER BY r.Date, r.Journee
             ");
@@ -380,7 +381,7 @@ class CentrenvoyeController extends BaseController
                           AND j.CodeDept IN ($ph)
                           AND NOT EXISTS (
                               SELECT 1 FROM disponible d
-                              WHERE d.Id_JA = j.Id_JA
+                              WHERE d.Id_JA = j.Id_JA AND d.DateCompetition >= '" . debutSaison() . "'
                           )
                         ORDER BY j.Nom, j.Prenom
                     ");
@@ -436,6 +437,7 @@ class CentrenvoyeController extends BaseController
                         FROM ja j
                         JOIN disponible dn ON dn.Id_JA = j.Id_JA
                         JOIN nomination n ON n.Id_Disponible = dn.Id_Disponible
+                        JOIN rencontre r ON r.Id_Rencontre = n.Id_Rencontre AND r.Date >= '" . debutSaison() . "'
                         WHERE j.JA1 = 1
                           AND j.CodeDept IN ($ph)
                         GROUP BY j.Id_JA, j.Nom, j.Prenom, j.Email
@@ -667,7 +669,7 @@ class CentrenvoyeController extends BaseController
                 JOIN rencontre r    ON r.Id_Rencontre = n.Id_Rencontre
                 JOIN equipe ed      ON ed.Id_Equipe   = r.Id_EquipeDom
                 LEFT JOIN equipe ee ON ee.Id_Equipe   = r.Id_EquipeExt
-                WHERE dn.Id_JA = ? ORDER BY r.Date, r.Heure
+                WHERE dn.Id_JA = ? AND r.Date >= \'' . debutSaison() . '\' ORDER BY r.Date, r.Heure
             ');
             $stmtNoms->execute([$idJa]);
             $noms = $stmtNoms->fetchAll();

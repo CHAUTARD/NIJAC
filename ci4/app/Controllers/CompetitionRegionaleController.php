@@ -21,6 +21,7 @@ class CompetitionRegionaleController extends BaseController
     public function __construct()
     {
         require_once __DIR__ . '/../../../config/db.php';
+        require_once __DIR__ . '/../../../config/app_config.php';
     }
 
     public function index()
@@ -39,7 +40,18 @@ class CompetitionRegionaleController extends BaseController
     {
         $rows = getPDO()->query('SELECT Id_CompetitionRegionale, Date, Heure, Commentaire FROM competition_regionale ORDER BY Date, Heure')->fetchAll();
 
-        return $this->response->setJSON(['ok' => true, 'data' => $rows]);
+        // Saison et phase déduites de la date et des bornes de la configuration (pas de colonne en base).
+        $md      = static fn (string $v) => (int) substr($v, 0, 2) * 100 + (int) substr($v, 3, 2);
+        $p2Debut = $md(getConfig('phase2_debut', '01/01'));
+        $p2Fin   = $md(getConfig('phase2_fin', '06/30'));
+        foreach ($rows as &$r) {
+            $jour        = $md(substr($r['Date'], 5));
+            $r['Saison'] = (int) substr(debutSaison($r['Date']), 0, 4);
+            $r['Phase']  = $jour >= $p2Debut && $jour <= $p2Fin ? 2 : 1;
+        }
+        unset($r);
+
+        return $this->response->setJSON(['ok' => true, 'data' => $rows, 'saisonCourante' => (int) substr(debutSaison(), 0, 4)]);
     }
 
     public function show($id = null): ResponseInterface

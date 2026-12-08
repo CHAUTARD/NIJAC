@@ -96,7 +96,7 @@
             <table id="tbl-degres">
                 <thead>
                     <tr>
-                        <th class="th-pk" style="width:80px;" data-col="Code">Code<span class="sort-icon"></span></th>
+                        <th class="th-pk" style="width:80px;" data-col="Id_JugeArbitre">Code<span class="sort-icon"></span></th>
                         <th data-col="Libelle">Libellé<span class="sort-icon"></span></th>
                         <th data-col="Description">Description<span class="sort-icon"></span></th>
                         <th></th>
@@ -152,13 +152,13 @@ const JUG_BASE = '<?= site_url('cra-juge-arbitre') ?>';
 let degres = [];
 let currentId = null;
 let modal;
-const sortState = { col: 'Code', asc: true };
+const sortState = { col: 'Id_JugeArbitre', asc: true };
 
 function afficher() {
     const q   = $('#txt-recherche').val().trim().toLowerCase();
     const col = sortState.col;
     const rows = degres
-        .filter(d => !q || (d.Code + ' ' + d.Libelle + ' ' + d.Description).toLowerCase().includes(q))
+        .filter(d => !q || (d.Id_JugeArbitre + ' ' + d.Libelle + ' ' + d.Description).toLowerCase().includes(q))
         .sort((a, b) => {
             const cmp = String(a[col] ?? '').localeCompare(String(b[col] ?? ''), 'fr');
             return sortState.asc ? cmp : -cmp;
@@ -172,11 +172,14 @@ function afficher() {
     }
     rows.forEach(d => {
         $('<tr>').attr('data-id', d.Id_JugeArbitre).append(
-            $('<td class="nowrap">').append($('<code>').text(d.Code)),
+            $('<td class="nowrap">').append($('<code>').text(d.Id_JugeArbitre)),
             $('<td>').text(d.Libelle),
             $('<td>').text(d.Description),
-            $('<td class="td-actions">').append(
-                $('<button class="btn btn-sm btn-outline-danger btn-suppr" title="Supprimer"><i class="bi bi-trash3"></i></button>')
+            $('<td class="td-actions">')
+                // Info-bulle sur la cellule : un bouton désactivé ne reçoit pas le survol (Bootstrap)
+                .attr('title', d.NbJa > 0 ? `Suppression impossible : degré attribué à ${d.NbJa} JA` : 'Supprimer').append(
+                $('<button class="btn btn-sm btn-outline-danger btn-suppr"><i class="bi bi-trash3"></i></button>')
+                    .prop('disabled', d.NbJa > 0)
             )
         ).appendTo($body);
     });
@@ -191,9 +194,9 @@ function chargerListe() {
 
 function ouvrirModal(d) {
     currentId = d ? d.Id_JugeArbitre : null;
-    $('#modal-titre').text(d ? `Modifier le degré ${d.Code}` : 'Nouveau degré');
+    $('#modal-titre').text(d ? `Modifier le degré ${d.Id_JugeArbitre}` : 'Nouveau degré');
     // Code = nom d'une colonne de `ja` : saisissable seulement en création.
-    $('#txt-code').val(d ? d.Code : '').prop('readonly', !!d);
+    $('#txt-code').val(d ? d.Id_JugeArbitre : '').prop('readonly', !!d);
     $('#txt-libelle').val(d ? d.Libelle : '');
     $('#txt-description').val(d ? d.Description : '');
     $('#form-err').text('');
@@ -203,11 +206,11 @@ function ouvrirModal(d) {
 $('#btn-nouveau').on('click', () => ouvrirModal(null));
 
 $('#tbody-liste').on('click', 'tr[data-id]', function (e) {
-    const id = String($(this).data('id'));
-    const d  = degres.find(x => String(x.Id_JugeArbitre) === id);
+    const id = $(this).attr('data-id');
+    const d  = degres.find(x => x.Id_JugeArbitre === id);
     if (!d) return;
     if ($(e.target).closest('.btn-suppr').length) {
-        nijacConfirm(`Supprimer le degré ${d.Code} « ${d.Libelle} » ?`, function () {
+        nijacConfirm(`Supprimer le degré ${d.Id_JugeArbitre} « ${d.Libelle} » ?`, function () {
             $.ajax({ url: `${JUG_BASE}/${id}`, method: 'DELETE', dataType: 'json' }).done(function (res) {
                 toast(res.msg, res.ok);
                 if (res.ok) chargerListe();

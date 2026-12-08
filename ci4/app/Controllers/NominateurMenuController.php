@@ -109,7 +109,7 @@ class NominateurMenuController extends BaseController
                     JOIN equipe ed   ON ed.Id_Equipe   = r.Id_EquipeDom
                     WHERE " . $this->sqlCritereClubSansSaisie($deptPh) . "
                 ");
-                $stmt->execute(array_merge([$this->debutSaison()], $deptsAutorises));
+                $stmt->execute(array_merge([debutSaison()], $deptsAutorises));
                 $stats['club_sans_saisie'] = (int) $stmt->fetchColumn();
             }
         } catch (\Throwable $e) {
@@ -261,7 +261,7 @@ class NominateurMenuController extends BaseController
             WHERE " . $this->sqlCritereClubSansSaisie($deptPh) . "
             ORDER BY r.Date, r.Heure, ja.Nom, ja.Prenom
         ");
-        $stmt->execute(array_merge([$this->debutSaison()], $deptsAutorises));
+        $stmt->execute(array_merge([debutSaison()], $deptsAutorises));
 
         return $this->response->setJSON(['ok' => true, 'data' => $stmt->fetchAll()]);
     }
@@ -279,26 +279,5 @@ class NominateurMenuController extends BaseController
                       AND r.Date >= ? AND r.Date <= CURDATE()
                       AND (n.DateSaisie IS NULL OR n.DateSaisie = '0000-00-00')
                       AND SUBSTRING(ed.Id_Club, 3, 2) IN ($deptPh)";
-    }
-
-    /**
-     * Début de la saison en cours (Y-m-d) : dernier passage au début de
-     * phase 1 (`phase1_debut`, format MM/JJ ou MM-JJ, EA91, défaut 09/01).
-     */
-    private function debutSaison(): string
-    {
-        $p1 = getConfig('phase1_debut', '09/01');
-        $m  = (int) substr($p1, 0, 2);
-        $j  = (int) substr($p1, 3, 2);
-        if (!checkdate($m, $j, 2000)) {
-            $m = 9;
-            $j = 1;
-        }
-        $annee = (int) date('Y');
-        if ((int) date('n') * 100 + (int) date('j') < $m * 100 + $j) {
-            $annee--;
-        }
-
-        return sprintf('%04d-%02d-%02d', $annee, $m, $j);
     }
 }

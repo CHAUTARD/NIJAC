@@ -55,7 +55,9 @@ class ImportRencontresNatController extends BaseController
                     CodeDept     VARCHAR(3)       NULL,
                     Id_Club      CHAR(8)          NULL,
                     Id_Equipe    INT              NULL,
-                    UNIQUE KEY uq_nom_div (Nom(150), Division)
+                    Saison       SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                    Phase        TINYINT UNSIGNED NOT NULL DEFAULT 1,
+                    UNIQUE KEY uq_nom_div (Nom(150), Division, Saison, Phase)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ');
 
@@ -693,9 +695,10 @@ class ImportRencontresNatController extends BaseController
 
             // Id_Club/CodeDept ne sont écrasés que si le fichier en fournit un (COALESCE conserve toute
             // association déjà faite manuellement à l'étape 2 quand le fichier ne précise rien).
+            [$saison, $phase] = periodeNationale();
             $stmt = $pdo->prepare('
-                INSERT INTO equipe_nationale (Nom, Division, Poule, Rang, Id_Club, CodeDept)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO equipe_nationale (Nom, Division, Poule, Rang, Id_Club, CodeDept, Saison, Phase)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE Poule = VALUES(Poule), Rang = VALUES(Rang),
                     Id_Club = COALESCE(VALUES(Id_Club), Id_Club), CodeDept = COALESCE(VALUES(CodeDept), CodeDept)
             ');
@@ -710,7 +713,7 @@ class ImportRencontresNatController extends BaseController
                 foreach ($pool['equipes'] as $eq) {
                     $idClub   = $eq['id_club'] ?? null;
                     $codeDept = $idClub ? $this->filtrerCodeDept($pdo, substr($idClub, 2, 2)) : null;
-                    $stmt->execute([mb_substr($eq['nom'], 0, 200), $idDiv, $pool['poule'], $eq['rang'], $idClub, $codeDept]);
+                    $stmt->execute([mb_substr($eq['nom'], 0, 200), $idDiv, $pool['poule'], $eq['rang'], $idClub, $codeDept, $saison, $phase]);
                 }
             }
 
@@ -774,7 +777,9 @@ class ImportRencontresNatController extends BaseController
             $deptsNorm = array_map('strval', array_column(getDeptActifs(), 'CodeDept'));
 
             // Équipes par division/poule/rang, depuis equipe_nationale (associations club à jour de l'étape 2)
-            $rows  = $pdo->query('SELECT Nom, Division, Poule, Rang, Id_Club, CodeDept FROM equipe_nationale')->fetchAll();
+            [$saison, $phase] = periodeNationale();
+            $rows  = $pdo->query("SELECT Nom, Division, Poule, Rang, Id_Club, CodeDept FROM equipe_nationale
+                                  WHERE Saison = $saison AND Phase = $phase")->fetchAll();
             $byPos = [];
             foreach ($rows as $r) {
                 $byPos[$r['Division']][(int) $r['Poule']][(int) $r['Rang']] = $r;
@@ -785,7 +790,7 @@ class ImportRencontresNatController extends BaseController
             $stmtRcChk = $pdo->prepare('SELECT Id_Rencontre, Journee, Heure FROM rencontre WHERE Date=? AND Id_EquipeDom=? AND Id_EquipeExt=? LIMIT 1');
             // Même affiche (mêmes équipes, même poule, même journée) déjà en base
             // sous une autre date → on ne recrée pas.
-            $stmtRcChkPJ = $pdo->prepare('SELECT Id_Rencontre, Date FROM rencontre WHERE Id_EquipeDom=? AND Id_EquipeExt=? AND Poule=? AND Journee=? LIMIT 1');
+            $stmtRcChkPJ = $pdo->prepare('SELECT Id_Rencontre, Date FROM rencontre WHERE Id_EquipeDom=? AND Id_EquipeExt=? AND Phase=? AND Date >= ? AND Date < ? LIMIT 1');
             // ON DUPLICATE KEY UPDATE : filet anti-course. Clé UNIQUE
             // uq_rencontre_affiche (Id_EquipeDom, Id_EquipeExt, Phase) posée par
             // initTableConfiguration() — une exécution concurrente (import national
@@ -863,17 +868,18 @@ class ImportRencontresNatController extends BaseController
                             }
 
                             // Blocage : rencontre entre ces deux équipes déjà présente
-                            // pour cette poule et cette journée (à une autre date).
-                            $stmtRcChkPJ->execute([$idDom, $idExt, $poule, $j['journee']]);
+                            // pour cette phase de la saison (à une autre date).
+                            $debut = debutSaison($j['date']);
+                            $stmtRcChkPJ->execute([$idDom, $idExt, $phase, $debut, date('Y-m-d', strtotime("$debut +1 year"))]);
                             if ($autrePJ = $stmtRcChkPJ->fetch()) {
                                 $stats['doublons']++;
-                                $stats['log'][] = ['type' => 'rencontre', 'val' => "Bloquée (P{$poule} J{$j['journee']} déjà présente au {$autrePJ['Date']}) — {$dom['Nom']} vs {$ext['Nom']} ({$j['date']})"];
+                                $stats['log'][] = ['type' => 'rencontre', 'val' => "Bloquée (P{$poule} J{$j['journee']} : affiche déjà présente au {$autrePJ['Date']}) — {$dom['Nom']} vs {$ext['Nom']} ({$j['date']})"];
                                 continue;
                             }
 
                             // Le calendrier Excel ne fournit pas d'heure par rencontre : 16h00 est
                             // l'horaire standard des championnats nationaux par équipes.
-                            $stmtRcIns->execute([$j['date'], '16:00:00', $poule, $idDom, $idExt, 1, $j['journee']]);
+                            $stmtRcIns->execute([$j['date'], '16:00:00', $poule, $idDom, $idExt, $phase, $j['journee']]);
                             $stats['rencontres_creees']++;
                             $stats['log'][] = ['type' => 'rencontre', 'val' => "P{$poule} J{$j['journee']} — {$dom['Nom']} vs {$ext['Nom']} ({$j['date']})"];
                         }
@@ -937,11 +943,13 @@ class ImportRencontresNatController extends BaseController
                 'N1M' => 'NATIONALE 1 MESSIEURS', 'N2M' => 'NATIONALE 2 MESSIEURS', 'N3M' => 'NATIONALE 3 MESSIEURS',
                 'N1F' => 'NATIONALE 1 DAMES', 'N2F' => 'NATIONALE 2 DAMES',
             ];
-            $rows = $pdo->query('
+            [$saison, $phase] = periodeNationale();
+            $rows = $pdo->query("
                 SELECT en.Nom, en.Division AS DivCode, en.Poule, en.Rang, en.Id_Club
                 FROM equipe_nationale en
+                WHERE en.Saison = $saison AND en.Phase = $phase
                 ORDER BY en.Division, en.Poule, en.Rang
-            ')->fetchAll();
+            ")->fetchAll();
 
             $currentDiv = null;
             $currentPoule = null;
@@ -986,6 +994,7 @@ class ImportRencontresNatController extends BaseController
 
         // Récapitulatif equipe_nationale par département normand
         $recapDepts = [];
+        [$saison, $phase] = periodeNationale();
         try {
             $pdo0            = getPDO();
             $deptsNormActifs = array_map('strval', $deptsNorm);
@@ -994,7 +1003,7 @@ class ImportRencontresNatController extends BaseController
                 $rows = $pdo0->prepare("
                     SELECT CodeDept, COUNT(*) AS nb
                     FROM equipe_nationale
-                    WHERE CodeDept IN ($ph)
+                    WHERE CodeDept IN ($ph) AND Saison = $saison AND Phase = $phase
                     GROUP BY CodeDept
                 ");
                 $rows->execute($deptsNormActifs);
@@ -1016,6 +1025,7 @@ class ImportRencontresNatController extends BaseController
             'regionGentile'  => $regionGentile,
             'allDepts'       => $allDepts,
             'recapDepts'     => $recapDepts,
+            'periodeLibelle' => 'Saison ' . $saison . '-' . ($saison + 1) . ', phase ' . $phase,
         ];
 
         return view('import_rencontres_nat_index', $data);
@@ -1093,9 +1103,10 @@ class ImportRencontresNatController extends BaseController
             $divIdMap = $this->getDivIdMap($pdo);
 
             $stmtClubIns = $pdo->prepare('INSERT IGNORE INTO club (Id_Club, Nom) VALUES (?,?)');
+            [$saison, $phase] = periodeNationale();
             $stmtNatIns  = $pdo->prepare('
-                INSERT INTO equipe_nationale (Nom, Division, Poule, Rang, CodeDept, Id_Club)
-                VALUES (?,?,?,0,?,?)
+                INSERT INTO equipe_nationale (Nom, Division, Poule, Rang, CodeDept, Id_Club, Saison, Phase)
+                VALUES (?,?,?,0,?,?,?,?)
                 ON DUPLICATE KEY UPDATE CodeDept=VALUES(CodeDept), Id_Club=VALUES(Id_Club)
             ');
 
@@ -1126,8 +1137,10 @@ class ImportRencontresNatController extends BaseController
                     continue;
                 }
 
-                // Filtre de phase : "Phase X" dans ndivision
-                if ($phaseFiltre !== '' && !preg_match('/\bPhase\s+' . preg_quote($phaseFiltre, '/') . '\b/i', $ndiv)) {
+                // Filtre de phase : "Phase X" dans ndivision. Une autre phase que celle en cours n'entre
+                // jamais dans la période ; un libellé sans « Phase » est gardé (sauf filtre demandé).
+                if (($phaseFiltre !== '' && !preg_match('/\bPhase\s+' . preg_quote($phaseFiltre, '/') . '\b/i', $ndiv))
+                    || (preg_match('/\bPhase\s+(\d)\b/i', $ndiv, $mp) && (int) $mp[1] !== $phase)) {
                     $nonMatch[] = ['lib' => $lib, 'raison' => 'autre phase', 'ndiv' => $ndiv];
                     continue;
                 }
@@ -1144,7 +1157,7 @@ class ImportRencontresNatController extends BaseController
                     continue;
                 }
                 $stmtClubIns->execute([$numclu, $nomClub]);
-                $stmtNatIns->execute([mb_substr($lib, 0, 200), $idDiv, $poule, $dept, $numclu]);
+                $stmtNatIns->execute([mb_substr($lib, 0, 200), $idDiv, $poule, $dept, $numclu, $saison, $phase]);
                 $isNew         = (bool) $pdo->lastInsertId();
                 $nationales[]  = ['lib' => $lib, 'div' => $divCode, 'new' => $isNew];
             }
@@ -1168,9 +1181,10 @@ class ImportRencontresNatController extends BaseController
             $divMap   = $this->getDivisionsNationales($api, $orgId);
             $divIdMap = $this->getDivIdMap($pdo);
 
+            [$saison, $phase] = periodeNationale();
             $stmt = $pdo->prepare('
-                INSERT INTO equipe_nationale (Nom, Division, Poule, Rang)
-                VALUES (?, ?, ?, 0)
+                INSERT INTO equipe_nationale (Nom, Division, Poule, Rang, Saison, Phase)
+                VALUES (?, ?, ?, 0, ?, ?)
                 ON DUPLICATE KEY UPDATE Poule = VALUES(Poule)
             ');
 
@@ -1207,7 +1221,7 @@ class ImportRencontresNatController extends BaseController
                                     continue;
                                 }
                                 $equipesDep[$key] = true;
-                                $stmt->execute([$nom, $idDiv, $pouleNum]);
+                                $stmt->execute([$nom, $idDiv, $pouleNum, $saison, $phase]);
                                 if ($pdo->lastInsertId()) {
                                     $stats['equipes']++;
                                 }
@@ -1228,11 +1242,13 @@ class ImportRencontresNatController extends BaseController
     public function listeEquipes(): ResponseInterface
     {
         return $this->tryJson(function () {
+            [$saison, $phase] = periodeNationale();
             $rows = getPDO()->query('
                 SELECT en.Id_EquipeNat, en.Nom, en.Division AS id_division, en.Poule, en.Rang,
                        en.CodeDept, en.Id_Club,
                        (SELECT c.Nom FROM club c WHERE c.Id_Club = en.Id_Club LIMIT 1) AS NomClub
                 FROM equipe_nationale en
+                WHERE en.Saison = ' . $saison . ' AND en.Phase = ' . $phase . '
                 ORDER BY en.Division, en.Poule, en.Rang, en.Nom
             ')->fetchAll();
 

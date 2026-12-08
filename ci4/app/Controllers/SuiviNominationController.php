@@ -91,6 +91,7 @@ class SuiviNominationController extends BaseController
                 LEFT JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
                 LEFT JOIN ja           ON ja.Id_JA        = d.Id_JA
                 WHERE SUBSTRING(ed.Id_Club, 3, 2) IN (' . implode(',', array_fill(0, count($depts), '?')) . ')
+                  AND r.Date >= \'' . debutSaison() . '\'
                 ORDER BY r.Date DESC, r.Heure, r.Id_Rencontre
             ');
             $stmt->execute($depts);

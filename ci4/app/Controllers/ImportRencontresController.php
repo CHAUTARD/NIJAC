@@ -348,19 +348,19 @@ class ImportRencontresController extends BaseController
             $stmtClubById         = $pdo->prepare('SELECT Id_Club FROM club WHERE Id_Club=? LIMIT 1');
             $stmtClubByEquipeNom  = $pdo->prepare('SELECT Id_Club FROM club WHERE EquipeNom=? OR Nom=? LIMIT 1');
             $stmtClubEquipeNom    = $pdo->prepare('UPDATE club SET EquipeNom=? WHERE Id_Club=?');
-            $stmtNatChk    = $pdo->prepare('SELECT 1 FROM equipe_nationale WHERE Nom=? AND Division=? LIMIT 1');
+            $stmtNatChk    = $pdo->prepare('SELECT 1 FROM equipe_nationale WHERE Nom=? AND Division=? AND Saison=? AND Phase=? LIMIT 1');
             $stmtNatIns    = $pdo->prepare(
-                'INSERT INTO equipe_nationale (Nom, Division, Poule, Rang, Id_Club, Id_Equipe) VALUES (?,?,?,0,?,?)'
+                'INSERT INTO equipe_nationale (Nom, Division, Poule, Rang, Id_Club, Id_Equipe, Saison, Phase) VALUES (?,?,?,0,?,?,?,?)'
             );
             $stmtEqChk = $pdo->prepare('SELECT Id_Equipe FROM equipe WHERE Nom=? AND Division=? LIMIT 1');
             $stmtEqIns = $pdo->prepare('INSERT INTO equipe (Nom, Division, Id_Club, JAdemande, ArbitrageCRA) VALUES (?,?,?,0,?)');
             $stmtRcChk = $pdo->prepare('SELECT Id_Rencontre, Journee, Heure FROM rencontre WHERE Date=? AND Id_EquipeDom=? AND Id_EquipeExt=? LIMIT 1');
-            // Même affiche (mêmes équipes, même poule, même journée) déjà en base
+            // Même affiche (mêmes équipes, même phase, même saison) déjà en base
             // sous une autre date → on ne recrée pas (évite les doublons de
             // rencontre reprogrammée).
-            $stmtRcChkPJ = $pdo->prepare('SELECT Id_Rencontre, Date FROM rencontre WHERE Id_EquipeDom=? AND Id_EquipeExt=? AND Poule=? AND Journee=? LIMIT 1');
+            $stmtRcChkPJ = $pdo->prepare('SELECT Id_Rencontre, Date FROM rencontre WHERE Id_EquipeDom=? AND Id_EquipeExt=? AND Phase=? AND Date >= ? AND Date < ? LIMIT 1');
             // ON DUPLICATE KEY UPDATE : filet anti-course. La clé UNIQUE
-            // uq_rencontre_affiche (Id_EquipeDom, Id_EquipeExt, Phase) — posée par
+            // uq_rencontre_affiche (Id_EquipeDom, Id_EquipeExt, Phase, Date) — posée par
             // initTableConfiguration() — fait perdre proprement une exécution
             // concurrente (mise à jour au lieu d'une 2e ligne identique). Les
             // SELECT de dédup ci-dessus restent : ils alimentent stats/log.
@@ -486,9 +486,10 @@ class ImportRencontresController extends BaseController
                 // Alimenter equipe_nationale si division Nationale (N1M, N2M…)
                 if ($isNationale) {
                     foreach ([[$libDom, $clubDom, $idDom], [$libExt, $clubExt, $idExt]] as [$lib, $club, $idEq]) {
-                        $stmtNatChk->execute([$lib, $divCode]);
+                        $saisonNat = (int) substr(debutSaison($date), 0, 4);
+                        $stmtNatChk->execute([$lib, $divCode, $saisonNat, $phase]);
                         if (!$stmtNatChk->fetchColumn()) {
-                            $stmtNatIns->execute([$lib, $divCode, $pouleNum, $club, $idEq]);
+                            $stmtNatIns->execute([$lib, $divCode, $pouleNum, $club, $idEq, $saisonNat, $phase]);
                             $stats['log'][] = ['type' => 'nationale', 'op' => 'nat. ajoutée', 'val' => "$divCode P$pouleNum — $lib"];
                         }
                     }
@@ -513,11 +514,12 @@ class ImportRencontresController extends BaseController
                 }
 
                 // Blocage : une rencontre entre ces deux équipes existe déjà pour
-                // cette poule et cette journée (à une autre date) — on ne la recrée pas.
-                $stmtRcChkPJ->execute([$idDom, $idExt, $pouleNum, $journee]);
+                // cette phase de la saison (à une autre date) — on ne la recrée pas.
+                $debut = debutSaison($date);
+                $stmtRcChkPJ->execute([$idDom, $idExt, $phase, $debut, date('Y-m-d', strtotime("$debut +1 year"))]);
                 if ($autrePJ = $stmtRcChkPJ->fetch()) {
                     $stats['doublons']++;
-                    $stats['log'][] = ['type' => 'doublon', 'op' => 'bloquée (affiche P/J déjà présente)', 'val' => "P$pouleNum J$journee — $libDom vs $libExt : existe déjà au {$autrePJ['Date']} (import : $date)"];
+                    $stats['log'][] = ['type' => 'doublon', 'op' => 'bloquée (affiche déjà présente dans la phase)', 'val' => "P$pouleNum J$journee — $libDom vs $libExt : existe déjà au {$autrePJ['Date']} (import : $date)"];
                     continue;
                 }
 

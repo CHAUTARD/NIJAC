@@ -32,12 +32,9 @@ class JugearbitreController extends BaseController
         return !empty($_SESSION['utilisateur']['is_admin']);
     }
 
-    /** Codes département FFTT (xml_club_dep2) pour la Corse, distincts des codes INSEE 2A/2B utilisés partout ailleurs dans l'appli. */
-    private const DEPT_FFTT_CORSE = ['2A' => '98', '2B' => '99'];
-
     /**
-     * Qualifications JA lues dans le champ grade FFTT (xml_licence_b `ja`, à
-     * défaut `arb`) → ['JA1' => 0|1, ..., 'JAI' => 0|1]. Mappage tolérant
+     * Qualifications JA lues dans le champ grade FFTT (colonne « Grade Arb/Ja »
+     * du fichier 102) → ['JA1' => 0|1, ..., 'JAI' => 0|1]. Mappage tolérant
      * (casse, espaces/tirets, libellés longs) faute de doc FFTT listant les
      * valeurs exactes ; plusieurs codes peuvent coexister (ex. « JAN JA3 »).
      * Pas de cumul implicite : JA3 seul ne met pas JA1/JA2 à 1.
@@ -62,11 +59,8 @@ class JugearbitreController extends BaseController
         return $niveaux;
     }
 
-    /** Libellé « JA2 JAN » des qualifications à 1 (rapport d'import). */
-    private function libelleNiveaux(array $niveaux): string
-    {
-        return implode(' ', array_keys(array_filter($niveaux)));
-    }
+    /** Colonnes de grade de la table ja. */
+    private const GRADES_JA = ['JA1', 'JA2', 'JA3', 'JAN', 'JAI'];
 
     /** Rang du grade : J3=3, J2=2, JA1=1 — plus c'est haut, plus c'est prioritaire */
     private function gradeRank(string $grade): int
@@ -112,7 +106,7 @@ class JugearbitreController extends BaseController
     private function gradesLibelles(): array
     {
         try {
-            return getPDO()->query('SELECT Code, Libelle FROM JugeArbitre')->fetchAll(\PDO::FETCH_KEY_PAIR);
+            return getPDO()->query('SELECT Id_JugeArbitre, Libelle FROM JugeArbitre')->fetchAll(\PDO::FETCH_KEY_PAIR);
         } catch (\PDOException $e) {
             return [];
         }
@@ -145,6 +139,18 @@ class JugearbitreController extends BaseController
         }
 
         return view('jugearbitre_index', $data);
+    }
+
+    /** EN16 – Mise à jour mensuelle des JA : aide et import du fichier FFTT 102 (route « adminauth »). */
+    public function miseAJour()
+    {
+        $u = $_SESSION['utilisateur'] ?? [];
+
+        return view('maj_ja_index', [
+            'nomComplet'  => trim(($u['nom'] ?? '') . ' ' . ($u['prenom'] ?? '')),
+            'departement' => $u['id_departement'] ?? '',
+            'majJa'       => getConfig('maj_ja_date'),
+        ]);
     }
 
     public function liste(): ResponseInterface
@@ -270,6 +276,35 @@ class JugearbitreController extends BaseController
             return $this->response->setJSON(['ok' => false, 'msg' => 'Données invalides.']);
         }
 
+        // Import EN16 : pour chaque grade présent dans le fichier, les JA absents deviennent inactifs
+        // (administrateur seulement). Départements actifs seulement : le fichier L09 ne contient pas les
+        // JA des départements voisins. Ceux du fichier sont exclus : une ligne en erreur garde sa valeur.
+        $gradesReset = array_values(array_unique(array_filter(explode(',', (string) $this->request->getPost('reset_grade')))));
+        $inactifs    = [];
+        if ($gradesReset) {
+            $depts = array_column(getDeptActifs(), 'CodeDept');
+            $resets = [];
+            foreach ($gradesReset as $g) {
+                $ids = array_values(array_filter(array_map(
+                    static fn ($l) => isset($l[strtolower($g)]) ? (int) ($l['id'] ?? 0) : 0,
+                    $lignes
+                )));
+                if (!$this->isAdmin() || !in_array($g, self::GRADES_JA, true) || !$ids || !$depts) {
+                    return $this->response->setJSON(['ok' => false, 'msg' => "Mise en inactif refusée : rien n'a été modifié."]);
+                }
+                $resets[$g] = $ids;
+            }
+            // Avant la boucle : les JA créés sans n° de licence ne sont pas touchés
+            foreach ($resets as $g => $ids) {
+                $stmtReset = $pdo->prepare(
+                    "UPDATE ja SET $g = 0 WHERE $g = 1 AND Id_JA NOT IN (" . implode(',', array_fill(0, count($ids), '?')) . ")
+                       AND COALESCE(NULLIF(SUBSTRING(Id_Club, 3, 2), ''), LEFT(Cp, 2)) IN (" . implode(',', array_fill(0, count($depts), '?')) . ')'
+                );
+                $stmtReset->execute([...$ids, ...$depts]);
+                $inactifs[$g] = $stmtReset->rowCount();
+            }
+        }
+
         $inserts       = 0;
         $updates       = 0;
         $erreurs       = [];
@@ -287,11 +322,7 @@ class JugearbitreController extends BaseController
         // La modale Créer/Modifier JA envoie toujours ses 5 cases (toutes
         // écrites) ; l'import CSV FFTT (importerExcel) n'envoie que la clé du
         // grade de chaque ligne (« Grade Arb/Ja », 1 si « Inactivité » = Actif,
-        // 0 sinon) — les autres grades du JA ne sont pas écrasés. L'import API par département
-        // (importFfttClub()/importFfttSelected()) gère les 5 colonnes sans passer
-        // par majBdd() : il les remet toutes à 0 pour le département
-        // (reinitialiserActifDept()) puis écrit pour chaque JA importé les
-        // qualifications lues dans l'API (upsertJaFftt()). En UPDATE,
+        // 0 sinon) — les autres grades du JA ne sont pas écrasés. En UPDATE,
         // DateValidationFFTT / Defiscalisation / Nationale / NumCompteEBP ne sont réécrits que si la ligne fournit
         // explicitement la clé (cf. SET construit ligne par ligne plus bas) :
         // seul l'import CSV FFTT porte date_validation_fftt, seule la modale
@@ -363,8 +394,7 @@ class JugearbitreController extends BaseController
                         // SET construit ligne par ligne : DateValidationFFTT /
                         // Defiscalisation / Nationale / NumCompteEBP ne sont écrits que
                         // si la ligne les fournit explicitement (modale Créer/Modifier
-                        // JA). Les imports FFTT — API (importFfttClub/importFfttSelected)
-                        // et CSV 102_*.csv (importerExcel) — ne les envoient pas : la
+                        // JA). L'import CSV FFTT 102_*.csv (importerExcel) ne les envoie pas : la
                         // valeur en base ne doit alors pas être écrasée.
                         $setOpt    = '';
                         $paramsOpt = [];
@@ -417,6 +447,9 @@ class JugearbitreController extends BaseController
         }
 
         $msg = "Mise à jour terminée : $inserts insérés, $updates mis à jour.";
+        foreach ($inactifs as $g => $n) {
+            $msg .= " $n JA absent(s) du fichier mis inactif(s) en $g.";
+        }
         if ($avertissements) {
             $msg .= ' Avertissements : ' . implode(' | ', $avertissements);
         }
@@ -427,288 +460,19 @@ class JugearbitreController extends BaseController
         return $this->response->setJSON(['ok' => empty($erreurs), 'msg' => $msg]);
     }
 
-    public function getClubsDept(): ResponseInterface
+    /** Fin d'un import du fichier 102 : date affichée sur la carte « Mise à jour des JA » d'E002. */
+    public function majJaTerminee(): ResponseInterface
     {
         if (!$this->isAdmin()) {
-            return $this->response->setJSON(['ok' => false, 'err' => 'Accès refusé']);
+            return $this->response->setJSON(['ok' => false, 'msg' => 'Accès refusé']);
         }
 
-        $dep = trim($this->request->getPost('dep') ?? '');
-        if ($dep === '') {
-            return $this->response->setJSON(['ok' => false, 'msg' => 'Département manquant.']);
-        }
+        getPDO()->prepare(
+            'INSERT INTO configuration (cle, valeur, description) VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE valeur = VALUES(valeur)'
+        )->execute(['maj_ja_date', date('Y-m-d'), 'EN11 — dernier import des JA depuis le fichier FFTT 102']);
 
-        $depFftt = self::DEPT_FFTT_CORSE[strtoupper($dep)] ?? $dep;
-        $clubs   = getFfttRawClient()->listClubsByDepartement($depFftt);
-
-        return $this->response->setJSON(['ok' => true, 'clubs' => array_map(static fn ($c) => [
-            'numero' => $c['numero'],
-            'nom'    => $c['nom'],
-        ], $clubs)]);
-    }
-
-    /**
-     * Réinitialise JA1=JA2=JA3=JAN=JAI=0 pour tous les JA du département AVANT
-     * de lancer l'import/scan FFTT (voir importFfttClub()/importFfttSelected())
-     * — chaque JA ensuite importé reçoit les qualifications lues dans l'API
-     * (upsertJaFftt()), les JA non retrouvés n'ont plus aucune qualification.
-     * Département résolu comme dans liste() : Id_Club (positions 3-4) ou, à défaut, code postal du JA
-     * — CodeDept n'est renseigné nulle part.
-     */
-    public function reinitialiserActifDept(): ResponseInterface
-    {
-        if (!$this->isAdmin()) {
-            return $this->response->setJSON(['ok' => false, 'err' => 'Accès refusé']);
-        }
-
-        $dep = trim($this->request->getPost('dep') ?? '');
-        if ($dep === '') {
-            return $this->response->setJSON(['ok' => false, 'msg' => 'Département manquant.']);
-        }
-
-        $pdo    = getPDO();
-        $depPad = str_pad($dep, 2, '0', STR_PAD_LEFT);
-        $stmt   = $pdo->prepare(
-            'UPDATE ja j SET j.JA1 = 0, j.JA2 = 0, j.JA3 = 0, j.JAN = 0, j.JAI = 0
-             WHERE (
-                 SUBSTRING(j.Id_Club, 3, 2) = ?
-                 OR ((j.Id_Club IS NULL OR j.Id_Club = \'\') AND LEFT((SELECT lp2.CodePostal FROM laposte lp2 WHERE lp2.Id_LaPoste = j.Id_LaPoste LIMIT 1), 2) = ?)
-             )'
-        );
-        $stmt->execute([$depPad, $depPad]);
-
-        return $this->response->setJSON(['ok' => true, 'maj' => $stmt->rowCount()]);
-    }
-
-    /**
-     * Détail d'une licence via xml_licence_b (appel direct request(), pas
-     * retrieveJoueurDetails() : accède au tableau brut, qui expose email/Cp/Ville
-     * — ces champs pré-remplissent l'adresse d'un nouveau JA quand l'API FFTT les
-     * fournit ; en pratique souvent absents de la réponse, quels que soient les
-     * identifiants applicatifs utilisés). Un seul nouvel essai après 600 ms.
-     *
-     * Retourne null si la licence est introuvable ou si son grade (`ja`, à défaut
-     * `arb`) n'indique aucune qualification JA reconnue par niveauxJaFftt()
-     * (les AR sont exclus) ; lève l'exception de l'API au 2e échec.
-     */
-    private function lireJaFftt(\PDO $pdo, $apiRaw, string $numClub, string $licence): ?array
-    {
-        $lb = null;
-        for ($tentative = 0; $tentative < 2; $tentative++) {
-            try {
-                $lb = $apiRaw->request('xml_licence_b', ['licence' => $licence, 'club' => $numClub])['licence'] ?? null;
-                break;
-            } catch (\Throwable $e) {
-                if ($tentative === 0) {
-                    usleep(600_000);
-                } else {
-                    throw $e;
-                }
-            }
-        }
-        if (!$lb) {
-            return null;
-        }
-
-        $grade = ffttStr($lb['ja'] ?? '') ?: ffttStr($lb['arb'] ?? '');
-        $niveaux = $this->niveauxJaFftt($grade);
-        if (!array_filter($niveaux)) {
-            return null;
-        }
-
-        // Résolution CP / Ville / Id_LaPoste depuis les données FFTT
-        $cp        = ffttStr($lb['cp'] ?? '');
-        $ville     = normaliserVille(ffttStr($lb['ville'] ?? ''));
-        $idLaPoste = null;
-        if ($cp !== '') {
-            $stmtLap = $pdo->prepare('SELECT Id_LaPoste, Nom FROM laposte WHERE CodePostal = ? LIMIT 1');
-            $stmtLap->execute([$cp]);
-            $lap = $stmtLap->fetch();
-            if ($lap) {
-                $idLaPoste = $lap['Id_LaPoste'];
-                $ville     = $ville !== '' ? $ville : normaliserVille((string) ($lap['Nom'] ?? ''));
-            }
-        }
-
-        return [
-            'licence'    => $licence,
-            'nom'        => mb_strtoupper(ffttStr($lb['nom'] ?? ''), 'UTF-8'),
-            'prenom'     => ffttStr($lb['prenom'] ?? ''),
-            'email'      => ffttStr($lb['email'] ?? ''),
-            'grade'      => strtoupper($grade),
-            'niveaux'    => $this->libelleNiveaux($niveaux),
-            'id_club'    => ffttStr($lb['numclub'] ?? '') ?: $numClub,
-            'date_valid' => ffttStr($lb['validation'] ?? '') ?: null,
-            'id_laposte' => $idLaPoste,
-            'cp'         => $cp,
-            'ville'      => $ville,
-            // Champ `type` de xml_licence_b tel quel (1re lettre) ; vide = null,
-            // upsertJaFftt() ne touche alors pas à la valeur en base.
-            'type_licence' => strtoupper(substr(ffttStr($lb['type'] ?? ''), 0, 1)) ?: null,
-        ];
-    }
-
-    /**
-     * Insère ou met à jour un JA issu de l'API FFTT ($d : voir lireJaFftt()).
-     * Retourne true si le JA vient d'être créé.
-     *
-     * Tout JA retrouvé par l'API (existant ou nouveau) reçoit JA1/JA2/JA3/JAN/JAI
-     * selon son grade FFTT (niveauxJaFftt() sur $d['grade'], recalculé ici
-     * plutôt que repris du client pour importFfttSelected()) : 1 si l'API indique
-     * la qualification, 0 sinon — aucun JA1=1 par défaut. reinitialiserActifDept()
-     * (appelée par le JS avant la boucle clubs) a déjà tout mis à 0 pour le
-     * département, les JA non retrouvés restent sans qualification.
-     */
-    private function upsertJaFftt(\PDO $pdo, array $d): bool
-    {
-        $niveaux = array_values($this->niveauxJaFftt($d['grade']));
-        $exists  = $pdo->prepare('SELECT 1 FROM ja WHERE Id_JA = ?');
-        $exists->execute([$d['licence']]);
-
-        if ($exists->fetchColumn()) {
-            $pdo->prepare(
-                'UPDATE ja SET JA1=?, JA2=?, JA3=?, JAN=?, JAI=?, DateValidationFFTT=?,
-                 TypeLicence = COALESCE(?, TypeLicence),
-                 Cp = COALESCE(Cp, ?), Ville = COALESCE(Ville, ?), Id_LaPoste = COALESCE(Id_LaPoste, ?)
-                 WHERE Id_JA=?'
-            )->execute([...$niveaux, $d['date_valid'], $d['type_licence'] ?? null, $d['cp'], $d['ville'], $d['id_laposte'], $d['licence']]);
-
-            return false;
-        }
-
-        $pdo->prepare(
-            'INSERT INTO ja (Id_JA, Nom, Prenom, Email, JA1, JA2, JA3, JAN, JAI, Id_Club,
-                             Defiscalisation, DateValidationFFTT, TypeLicence,
-                             Id_LaPoste, Cp, Ville)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)'
-        )->execute([$d['licence'], $d['nom'], $d['prenom'], $d['email'] ?: null, ...$niveaux, $d['id_club'],
-            $d['date_valid'], $d['type_licence'] ?? null, $d['id_laposte'], $d['cp'], $d['ville']]);
-
-        return true;
-    }
-
-    /**
-     * Parcourt les licenciés d'un club et applique $traiter à chaque JA (grade
-     * FFTT JA1/JA2/JA3/JAN/JAI) trouvé (import direct ou simple scan).
-     * Retourne ce que le JS attend : trouves / total_membres / erreurs / erreurs_msgs (10 messages max).
-     */
-    private function parcourirClubFftt(string $action, callable $traiter): ResponseInterface
-    {
-        if (!$this->isAdmin()) {
-            return $this->response->setJSON(['ok' => false, 'err' => 'Accès refusé']);
-        }
-
-        $numClub = trim($this->request->getPost('num_club') ?? '');
-        if ($numClub === '') {
-            return $this->response->setJSON(['ok' => false, 'msg' => 'Numéro de club manquant.']);
-        }
-
-        set_time_limit(180);
-        $pdo         = getPDO();
-        $apiRaw      = getFfttRawClient();
-        $membres     = $apiRaw->listJoueursByClub($numClub);
-        $trouves     = [];
-        $erreurs     = 0;
-        $erreursMsgs = [];
-
-        foreach ($membres as $m) {
-            $licence = trim($m['licence'] ?? '');
-            if ($licence === '') {
-                continue;
-            }
-
-            try {
-                $d = $this->lireJaFftt($pdo, $apiRaw, $numClub, $licence);
-                if ($d !== null) {
-                    $trouves[] = $traiter($pdo, $d);
-                }
-            } catch (\Throwable $e) {
-                $erreurs++;
-                $msg = $e->getMessage();
-                error_log("[NIJAC] $action $numClub licence=$licence : $msg");
-                if (count($erreursMsgs) < 10) {
-                    $erreursMsgs[] = "[$licence] " . mb_substr($msg, 0, 120);
-                }
-            }
-        }
-
-        return $this->response->setJSON(['ok' => true, 'trouves' => $trouves, 'total_membres' => count($membres), 'erreurs' => $erreurs, 'erreurs_msgs' => $erreursMsgs]);
-    }
-
-    public function importFfttClub(): ResponseInterface
-    {
-        return $this->parcourirClubFftt('import_fftt_club', function (\PDO $pdo, array $d): array {
-            $nouveau = $this->upsertJaFftt($pdo, $d);
-
-            return ['licence' => $d['licence'], 'nom' => $d['nom'], 'prenom' => $d['prenom'], 'grade' => $d['grade'], 'niveaux' => $d['niveaux'], 'statut' => $nouveau ? 'nouveau' : 'mis_a_jour'];
-        });
-    }
-
-    public function scanFfttClub(): ResponseInterface
-    {
-        return $this->parcourirClubFftt('scan_fftt_club', function (\PDO $pdo, array $d): array {
-            $stmtEx = $pdo->prepare('SELECT 1 FROM ja WHERE Id_JA = ?');
-            $stmtEx->execute([$d['licence']]);
-
-            return [
-                'licence'         => $d['licence'],
-                'nom'             => $d['nom'],
-                'prenom'          => $d['prenom'],
-                'email'           => $d['email'],
-                'grade'           => $d['grade'],
-                'niveaux'         => $d['niveaux'],
-                'id_club'         => $d['id_club'],
-                'id_laposte'      => $d['id_laposte'],
-                'cp'              => $d['cp'],
-                'ville'           => $d['ville'],
-                'date_validation' => $d['date_valid'],
-                'en_base'         => (bool) $stmtEx->fetchColumn(),
-            ];
-        });
-    }
-
-    public function importFfttSelected(): ResponseInterface
-    {
-        if (!$this->isAdmin()) {
-            return $this->response->setJSON(['ok' => false, 'err' => 'Accès refusé']);
-        }
-
-        $pdo = getPDO();
-
-        $licences = json_decode($this->request->getPost('licences') ?? '[]', true);
-        if (!is_array($licences)) {
-            return $this->response->setJSON(['ok' => false, 'msg' => 'Données invalides.']);
-        }
-
-        $nouveaux = 0;
-        $maj      = 0;
-
-        foreach ($licences as $ja) {
-            $d = [
-                'licence'    => trim((string) ($ja['licence'] ?? '')),
-                'nom'        => trim((string) ($ja['nom'] ?? '')),
-                'prenom'     => trim((string) ($ja['prenom'] ?? '')),
-                'email'      => trim((string) ($ja['email'] ?? '')),
-                'grade'      => trim((string) ($ja['grade'] ?? '')),
-                'id_club'    => trim((string) ($ja['id_club'] ?? '')),
-                'id_laposte' => $ja['id_laposte'] ?? null,
-                'cp'         => trim((string) ($ja['cp'] ?? '')),
-                'ville'      => trim((string) ($ja['ville'] ?? '')),
-                'date_valid' => trim((string) ($ja['date_validation'] ?? '')) ?: null,
-            ];
-
-            if ($d['licence'] === '' || $d['grade'] === '') {
-                continue;
-            }
-
-            if ($this->upsertJaFftt($pdo, $d)) {
-                $nouveaux++;
-            } else {
-                $maj++;
-            }
-        }
-
-        return $this->response->setJSON(['ok' => true, 'nouveaux' => $nouveaux, 'maj' => $maj]);
+        return $this->response->setJSON(['ok' => true]);
     }
 
     public function importCsvEbp(): ResponseInterface
@@ -932,6 +696,11 @@ class JugearbitreController extends BaseController
         }
         $lignes = array_values($parJa);
 
+        // Fichier sans grade de juge-arbitre : rien à importer, et surtout aucun JA à mettre inactif
+        if ($licenceCible === '' && !$lignes) {
+            return $this->response->setJSON(['ok' => false, 'msg' => "Aucun juge-arbitre (JA1, JA2, JA3, JAN, JAI) dans ce fichier : rien n'a été modifié."]);
+        }
+
         // Mode « 1 JA » par un non-administrateur : le département du club où le JA est licencié
         // (chiffres 3-4 du N° club) doit faire partie de ses départements autorisés.
         if ($licenceCible !== '' && !$this->isAdmin() && $lignes) {
@@ -945,6 +714,20 @@ class JugearbitreController extends BaseController
                     ? "Ce JA n'a pas de club dans le fichier : ajout réservé à un administrateur."
                     : "Le club de ce JA est dans le département $deptClub, hors de votre périmètre."]);
             }
+        }
+
+        // Import complet : adresse actuelle des JA déjà en base, pour qu'EN16 demande confirmation avant de la modifier.
+        if ($licenceCible === '') {
+            $adresses = [];
+            foreach ($pdo->query('SELECT Id_JA, Cp, Ville, Id_LaPoste FROM ja')->fetchAll() as $j) {
+                $adresses[(int) $j['Id_JA']] = ['cp' => (string) $j['Cp'], 'ville' => (string) $j['Ville'], 'id_laposte' => $j['Id_LaPoste']];
+            }
+            foreach ($lignes as &$l) {
+                if (isset($adresses[$l['id']])) {
+                    $l['base'] = $adresses[$l['id']];
+                }
+            }
+            unset($l);
         }
 
         // Mode « 1 JA » : indique si la fiche existe déjà en base (mise à jour) ou sera créée.

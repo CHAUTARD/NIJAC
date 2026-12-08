@@ -94,7 +94,7 @@ class DisponibilitesController extends BaseController
                    COALESCE(lp.CodePostal, ja.Cp)    AS Cp,
                    COALESCE(lp.Nom,        ja.Ville) AS Ville,
                    ja.CodeDept AS Dept,
-                   (SELECT COUNT(*) FROM disponible d WHERE d.Id_JA = ja.Id_JA) AS HasDispo
+                   (SELECT COUNT(*) FROM disponible d WHERE d.Id_JA = ja.Id_JA AND d.DateCompetition >= '" . debutSaison() . "') AS HasDispo
             FROM ja
             LEFT JOIN Club    cl ON cl.Id_Club    = ja.Id_Club
             LEFT JOIN laposte lp ON lp.Id_LaPoste = ja.Id_LaPoste

@@ -145,6 +145,14 @@
             </div>
 
             <span class="combo-field">
+                <label for="sel-annee">Année civile</label>
+                <select id="sel-annee" style="width:130px;">
+                    <?php foreach ($annees as $a): ?>
+                    <option value="<?= $a ?>" <?= $a === $anneeDefaut ? 'selected' : '' ?>><?= $a ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </span>
+            <span class="combo-field">
                 <label for="sel-compte">Compte EBP</label>
                 <select id="sel-compte">
                     <option value="">Tous</option>
@@ -161,11 +169,19 @@
                 </select>
             </span>
             <span class="combo-field">
-                <label for="sel-actif">JA(1,2,3,N,I)</label>
+                <label for="sel-actif">JA Actif</label>
                 <select id="sel-actif">
-                    <option value="" selected>Tous</option>
-                    <option value="1">Oui</option>
+                    <option value="">Tous</option>
+                    <option value="1" selected>Oui</option>
                     <option value="0">Non</option>
+                </select>
+            </span>
+            <span class="combo-field">
+                <label for="sel-total">Total dû</label>
+                <select id="sel-total" style="width:100px;">
+                    <option value="">Tous</option>
+                    <option value="0">= 0</option>
+                    <option value="1">&gt; 0</option>
                 </select>
             </span>
             <button type="button" class="btn btn-sm btn-light" id="btn-reset-filtres" title="Réinitialiser les filtres">
@@ -189,7 +205,7 @@
                         <th class="col-sort th-pk" style="width:110px" data-col="8" title="Numéro de licence FFTT (= Id JA)">N° de licence <span class="sort-icon">↕</span></th>
                         <th class="col-sort" data-col="0">Nom <span class="sort-icon">↕</span></th>
                         <th class="col-sort" data-col="1">Prénom <span class="sort-icon">↕</span></th>
-                        <th class="col-sort" style="width:110px" data-col="2" title="Qualifications JA actives : 1, 2, 3, N, I">JA(1,2,3,N,I) <span class="sort-icon">↕</span></th>
+                        <th class="col-sort" style="width:110px" data-col="2" title="Qualifications JA actives : 1, 2, 3, N, I">JA Actif <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:70px" data-col="3" title="Défiscalisation demandée">Défisc. <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:95px" data-col="9" title="Péages + kilomètres × taux kilométrique, nominations CRA">Total dû <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:95px" data-col="4" title="Total des kilomètres arbitrés">Km total <span class="sort-icon">↕</span></th>
@@ -224,7 +240,7 @@
                     <div class="form-readonly" id="txt-prenom"></div>
                 </div>
                 <div class="col-auto">
-                    <span class="form-label d-block">JA(1,2,3,N,I)</span>
+                    <span class="form-label d-block">JA Actif</span>
                     <div class="form-readonly" id="txt-actif"></div>
                 </div>
             </div>
@@ -282,12 +298,14 @@ function lignesFiltrees() {
     const fCompte = $('#sel-compte').val();
     const fDefisc = $('#sel-defisc').val();
     const fActif  = $('#sel-actif').val();
+    const fTotal  = $('#sel-total').val();
     return lignes.filter(l => {
         const aCompte = String(l.NumCompteEBP ?? '') !== '';
         if (fCompte === 'sans' && aCompte) return false;
         if (fCompte === 'avec' && !aCompte) return false;
         if (fDefisc !== '' && String(+l.Defiscalisation) !== fDefisc) return false;
         if (fActif !== '' && String(+!!niveauxJa(l)) !== fActif) return false;
+        if (fTotal !== '' && String(+(+l.TotalDu > 0)) !== fTotal) return false;
         if (term && !`${l.Nom ?? ''} ${l.Prenom ?? ''}`.toLowerCase().includes(term)) return false;
         return true;
     });
@@ -307,7 +325,7 @@ function valeurTri(l, col) {
         case 1:  return (l.Prenom ?? '').toLowerCase();
         case 2:  return niveauxJa(l);
         case 3:  return def ? 'oui' : 'non';
-        case 4:  return def ? (parseFloat(l.KmTotal) || 0) : -1;
+        case 4:  return parseFloat(l.KmTotal) || 0;
         case 5:  return def ? (parseInt(l.PuissanceFiscale, 10) || 0) : -1;
         case 6:  return def ? energie(l) : '';
         case 7:  return String(l.NumCompteEBP ?? '');
@@ -332,7 +350,7 @@ function trierAffichees(arr) {
 }
 
 function chargerListe(selectId = null) {
-    $.get(`${COMPTA_BASE}/ja-sans-compte`, { tous: 1 }, function (res) {
+    $.get(`${COMPTA_BASE}/ja-sans-compte`, { tous: 1, annee: $('#sel-annee').val() }, function (res) {
         if (!res.ok) { toast(res.msg, false); return; }
         lignes = res.data;
         renderListe();
@@ -372,7 +390,7 @@ function renderListe() {
                 ? '<span class="badge-actif">Oui</span>'
                 : '<span class="badge-inactif">Non</span>'),
             $('<td>').addClass('col-num').text(+l.TotalDu ? fmtEuro(l.TotalDu) : ''),
-            $('<td>').addClass('col-num').text(def ? fmtKm(l.KmTotal) : ''),
+            $('<td>').addClass('col-num').text(fmtKm(l.KmTotal)),
             $('<td>').addClass('col-center').text(def ? (l.PuissanceFiscale ?? '') : ''),
             $('<td>').addClass('col-center').text(def ? energie(l) : ''),
             $('<td>').text(l.NumCompteEBP ?? '')
@@ -438,27 +456,37 @@ function colorerSelectOuiNon() {
 }
 colorerSelectOuiNon();
 
-$('#sel-compte, #sel-defisc, #sel-actif').on('change', function () { colorerSelectOuiNon(); renderListe(); });
+$('#sel-compte, #sel-defisc, #sel-actif, #sel-total').on('change', function () {
+    // « Total dû > 0 » doit montrer tous les JA à payer, inactifs et déjà dotés d'un compte compris
+    if (this.id === 'sel-total' && this.value === '1') $('#sel-actif, #sel-compte').val('');
+    colorerSelectOuiNon();
+    renderListe();
+});
+$('#sel-annee').on('change', () => chargerListe(currentId));
 $('#btn-reset-filtres').on('click', function () {
+    const $a = $('#sel-annee'), defaut = '<?= $anneeDefaut ?>';
+    if ($a.val() !== defaut) { $a.val(defaut); chargerListe(currentId); }
     searchTerm = '';
     $('#search-input').val('');
     $('#sel-compte').val('sans');
     $('#sel-defisc').val('');
-    $('#sel-actif').val('');
+    $('#sel-actif').val('1');
+    $('#sel-total').val('');
     colorerSelectOuiNon();
     renderListe();
 });
 
 // ── Export CSV « n° EBP ; Nom + Prénom » ─────────────────────────────────────
 function exporterDefiscCsv() {
-    $.get(`${COMPTA_BASE}/export-csv`)
+    const annee = $('#sel-annee').val();
+    $.get(`${COMPTA_BASE}/export-csv`, { annee })
         .done(function (res) {
             if (!res.ok) { toast(res.msg || 'Erreur.', false); return; }
             if (!res.csv || res.csv.indexOf('\n') === -1) { toast('Aucun JA défiscalisé avec kilométrage à exporter.', false); return; }
             const blob = new Blob([res.csv], { type: 'text/csv;charset=utf-8;' });
             const url  = URL.createObjectURL(blob);
             const a    = document.createElement('a');
-            a.href = url; a.download = 'comptes_ebp_ja.csv'; a.click();
+            a.href = url; a.download = `comptes_ebp_ja_${annee}.csv`; a.click();
             URL.revokeObjectURL(url);
             toast('Export téléchargé.');
         })
@@ -475,7 +503,7 @@ function exporterSansCompteCsv() {
         .join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const a   = document.createElement('a');
-    a.href = url; a.download = 'ja_sans_compte_ebp.csv'; a.click();
+    a.href = url; a.download = `ja_sans_compte_ebp_${$('#sel-annee').val()}.csv`; a.click();
     URL.revokeObjectURL(url);
     toast(`${sans.length} JA exporté(s).`);
 }
@@ -551,6 +579,7 @@ function afficherResultatImport(ok, res) {
         $('#search-input').val(motNom);
         $('#sel-compte').val('');
         $('#sel-actif').val('');
+        $('#sel-total').val('');
         colorerSelectOuiNon();
         renderListe();
         $('#ja-list-wrapper').scrollTop(0);

@@ -85,6 +85,7 @@ class RemplacementEquipeController extends BaseController
                  LEFT JOIN equipe ev ON ev.Id_Equipe = r.Id_EquipeExt
                  LEFT JOIN division dv ON dv.Division = ed.Division
                  LEFT JOIN nomination n ON n.Id_Rencontre = r.Id_Rencontre
+                 WHERE r.Date >= \'' . debutSaison() . '\'
                  ORDER BY r.Date, r.Heure'
             )->fetchAll();
 

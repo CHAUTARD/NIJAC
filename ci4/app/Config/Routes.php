@@ -167,17 +167,15 @@ $routes->post('clean/restaurer-table','CleanController::restaurerTableFull', ['f
 
 // ── EN11 Juges-Arbitres ──────────────────────────────────────────────────────
 // Filtre "auth" (pas "adminauth") : accessible aux Nominateurs (grille +
-// import EBP), import Excel/API FFTT restreints à l'admin dans le
+// import EBP), import Excel restreint à l'admin dans le
 // contrôleur, comme le fait jugearbitre.php.
 $routes->get('jugearbitre', 'JugearbitreController::index', ['filter' => 'auth']);
 $routes->get('jugearbitre/liste', 'JugearbitreController::liste', ['filter' => 'auth']);
 $routes->get('jugearbitre/clubs', 'JugearbitreController::clubsParDept', ['filter' => 'auth']);
 $routes->post('jugearbitre/maj-bdd', 'JugearbitreController::majBdd', ['filter' => 'auth']);
-$routes->post('jugearbitre/fftt/clubs-dept', 'JugearbitreController::getClubsDept', ['filter' => 'auth']);
-$routes->post('jugearbitre/fftt/reset-actif-dept', 'JugearbitreController::reinitialiserActifDept', ['filter' => 'auth']);
-$routes->post('jugearbitre/fftt/import-club', 'JugearbitreController::importFfttClub', ['filter' => 'auth']);
-$routes->post('jugearbitre/fftt/scan-club', 'JugearbitreController::scanFfttClub', ['filter' => 'auth']);
-$routes->post('jugearbitre/fftt/import-selected', 'JugearbitreController::importFfttSelected', ['filter' => 'auth']);
+// EN16 Mise à jour des JA (carte E002 « Opérations mensuelles »)
+$routes->get('jugearbitre/mise-a-jour', 'JugearbitreController::miseAJour', ['filter' => 'adminauth']);
+$routes->post('jugearbitre/maj-terminee', 'JugearbitreController::majJaTerminee', ['filter' => 'auth']);
 $routes->post('jugearbitre/import-csv-ebp', 'JugearbitreController::importCsvEbp', ['filter' => 'auth']);
 $routes->post('jugearbitre/import-excel', 'JugearbitreController::importerExcel', ['filter' => 'auth']);
 
@@ -644,8 +642,8 @@ $routes->get('cra-stats/data', 'CraStatsController::data', ['filter' => 'craconv
 $routes->get('cra-juge-arbitre', 'CraJugeArbitreController::index', ['filter' => 'adminauth']);
 $routes->get('cra-juge-arbitre/data', 'CraJugeArbitreController::data', ['filter' => 'adminauth']);
 $routes->post('cra-juge-arbitre', 'CraJugeArbitreController::store', ['filter' => 'adminauth']);
-$routes->put('cra-juge-arbitre/(:num)', 'CraJugeArbitreController::update/$1', ['filter' => 'adminauth']);
-$routes->delete('cra-juge-arbitre/(:num)', 'CraJugeArbitreController::delete/$1', ['filter' => 'adminauth']);
+$routes->put('cra-juge-arbitre/(:segment)', 'CraJugeArbitreController::update/$1', ['filter' => 'adminauth']);
+$routes->delete('cra-juge-arbitre/(:segment)', 'CraJugeArbitreController::delete/$1', ['filter' => 'adminauth']);
 
 // ── ED51 Défiscalisation JA ──────────────────────────────────────────────────
 $routes->get('defiscalisation', 'DefiscalisationController::index', ['filter' => 'defiscauth']);

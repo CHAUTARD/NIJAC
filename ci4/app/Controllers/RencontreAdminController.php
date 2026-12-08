@@ -78,6 +78,7 @@ class RencontreAdminController extends BaseController
                  LEFT JOIN Club ce ON ce.Id_Club = ev.Id_Club
                  LEFT JOIN division dv ON dv.Division = ed.Division
                  LEFT JOIN salle s ON s.Id_Salle = r.id_Salle
+                 WHERE r.Date >= \'' . debutSaison() . '\'
                  ORDER BY r.Phase, r.Journee, r.Poule'
             )->fetchAll();
 
@@ -106,10 +107,12 @@ class RencontreAdminController extends BaseController
     public function doublons(): ResponseInterface
     {
         return $this->tryJson(function () {
+            $debut   = substr(debutSaison(), 5);   // MM-JJ : sépare les saisons entre elles
             $groupes = getPDO()->query(
                 'SELECT GROUP_CONCAT(Id_Rencontre ORDER BY Id_Rencontre) AS ids, COUNT(*) AS n
                  FROM rencontre
-                 GROUP BY Id_EquipeDom, Id_EquipeExt, Phase
+                 GROUP BY Id_EquipeDom, Id_EquipeExt, Phase,
+                          YEAR(Date) - (DATE_FORMAT(Date, \'%m-%d\') < \'' . $debut . '\')
                  HAVING n > 1'
             )->fetchAll();
 
