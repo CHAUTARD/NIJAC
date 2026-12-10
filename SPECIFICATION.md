@@ -1073,7 +1073,7 @@ Motif partagé **liste + panneau d'édition** (`asset/css/nijac-liste-edit.css`)
 ### Actions AJAX
 | Action | Méthode | Description |
 |--------|---------|-------------|
-| `ja-sans-compte` | GET | Liste des JA du périmètre sans `NumCompteEBP` (ou tous avec `?tous=1`) ; inclut `Defiscalisation`, `PuissanceFiscale`, `VehiculeElectrique` et `KmTotal` (SUM des `nomination.Kilometre` du JA sur l'année civile `?annee`, défaut `annee_fiscale`) |
+| `ja-sans-compte` | GET | Liste des JA du périmètre sans `NumCompteEBP` (ou tous avec `?tous=1`) ; inclut `Defiscalisation`, `PuissanceFiscale`, `VehiculeElectrique` `KmTotal` et `PeageTotal` (SUM des `nomination.Kilometre` / `Peage` des rencontres CRA du JA sur l'année civile `?annee`, défaut `annee_fiscale`, un seul déplacement par jour comme EN17 — `ComptaController::sqlTotalUneFoisParJour()`) et `TotalDu` (péages + km × `frais_kilometrique`, sans indemnité) |
 | `maj-compte` | POST | Mise à jour manuelle du `NumCompteEBP` d'un JA (`id_ja`, `num_compte` ; vide = efface) |
 | `import-ebp` | POST | Import CSV : rapproche chaque ligne avec un JA du périmètre sur le nom normalisé (sans accents, casse et espaces multiples ignorés, `NOM Prénom` et `Prénom NOM` testés) et renseigne le compte ; renvoie le détail ligne à ligne (`maj` / `inchange` / `introuvable` / `ambigu`) |
 | `export-csv` | GET | Renvoie le CSV `compte;nom` (en-tête `compte;nom`, `NOM` en majuscules + `Prénom`) des JA du périmètre **défiscalisés** (`Defiscalisation = 1`) ayant un **kilométrage arbitré > 0** (SUM `nomination.Kilometre`) sur l'année civile `?annee` — `NumCompteEBP` éventuellement vide ; réimportable tel quel ; téléchargement déclenché côté client, fichier `comptes_ebp_ja_<année>.csv` |
@@ -1125,8 +1125,8 @@ Rapport agrégé, en lecture seule, des arbitrages et frais par JA pour une phas
 ### Actions AJAX
 | Action | Méthode | Description |
 |--------|---------|-------------|
-| `donnees` | GET (`phase`, `annee`) | Retourne, par JA, le nombre d'arbitrages et les totaux km / péages / indemnité / frais sur la phase choisie — alimente le tableau par JA |
-| `export_csv` | GET (`phase`, `annee`) | Télécharge un CSV (BOM UTF-8, séparateur `;`) `stats_ja_saison{annee}_phase{phase}.csv` |
+| `donnees` | GET (`phase`, `annee`, `dept` facultatif) | Retourne, par JA, le nombre d'arbitrages et les totaux km / péages / indemnité / frais sur la phase choisie — alimente le tableau par JA |
+| `export_csv` | GET (`phase`, `annee`, `dept` et `total` facultatifs) | Télécharge un CSV (BOM UTF-8, séparateur `;`) `stats_ja_saison{annee}_phase{phase}.csv` |
 
 ### Résolution (phase, saison) → bornes de dates
 - Bornes MM/JJ lues dans la configuration EA91 (`phase1_debut`/`phase1_fin`/`phase2_debut`/`phase2_fin`)
@@ -1136,7 +1136,7 @@ Rapport agrégé, en lecture seule, des arbitrages et frais par JA pour une phas
 ### Calcul (par JA, sur les nominations de la période ayant une `DateSaisie` renseignée — non NULL et ≠ `0000-00-00`, tableau, totaux et export CSV)
 - **Arbitrages Club exclus des frais** : les nominations sur une rencontre `ArbitrageCRA = 0` comptent dans `nb_arbitrages` mais ne donnent ni indemnité, ni péage, ni remboursement kilométrique (seules les rencontres `ArbitrageCRA = 1` sont valorisées ci-dessous)
 - `nb_arbitrages_club` = nombre de nominations sur des rencontres `ArbitrageCRA = 0` (colonne « Arbitrages Club », incluse dans `nb_arbitrages`)
-- `total_km` = `SUM(Kilometre)`, `total_peages` = `SUM(Peage)` (rencontres `ArbitrageCRA = 1` uniquement)
+- `total_km` = `SUM(Kilometre)`, `total_peages` = `SUM(Peage)` (rencontres `ArbitrageCRA = 1` uniquement), **un seul déplacement par jour** : seule la 1re rencontre CRA du jour qui porte une valeur (heure la plus précoce, puis `Id_Nomination`) compte, les suivantes valent 0 — même règle que l'export EN28 et ED55
 - `montant_km` = `total_km × frais_kilometrique` (colonne « Montant km (€) »)
 - `total_indemnite` = `COUNT(nominations ArbitrageCRA = 1) × indemnite_forfaitaire`
 - `total_frais` = `total_km × frais_kilometrique + total_peages + total_indemnite`
@@ -1766,6 +1766,21 @@ Consulter les documents déposés par les JA via ED53 dans le répertoire `_Defi
 
 ---
 
+## EA80 – Arbitrage club avec kilomètres
+
+**Fichier :** `ArbitrageClubKmController` (CI4), vue `arbitrage_club_km_index.php`, route GET `arbitrage-club-km`
+**Accès :** onglet DBA de E002 — filtre `adminauth` + login `CHAUTARD` vérifié dans le contrôleur (sinon redirection vers `admin-menu`), sans TOTP
+
+### Objectif
+Contrôle en lecture seule : nominations sur une rencontre en arbitrage Club (`rencontre.ArbitrageCRA = 0`) portant des km ou un péage (`nomination.Kilometre > 0 OR Peage > 0`), toutes saisons. Ces frais ne sont valorisés ni par EN17 ni par ED55 (arbitrages CRA seuls).
+
+### Interface
+- Tableau rendu côté serveur (pas d'AJAX) : Date, JA (Nom Prénom), Licence (`Id_JA`), Rencontre (Domicile – Extérieur), N° (`Id_Rencontre`), Division (équipe à domicile), Km, Montant km (€) = km × `frais_kilometrique`, Péage (€), Indemnité (€) = `indemnite_forfaitaire`, Total (€) = montant km + péage + indemnité ; tri par date décroissante puis nom du JA
+- Aucune ligne → message « Aucun arbitrage club avec kilomètres. »
+- Correction hors écran : passer la rencontre en arbitrage CRA (EN23) si la CRA a désigné le JA, sinon remettre les frais à 0 (EN28)
+
+---
+
 ## EA81 – Salles
 
 **Fichier :** `SalleController` (CI4), vue `salle_index.php`, route `salle`  
@@ -2269,6 +2284,9 @@ Gérer les paramètres applicatifs stockés dans la table `configuration` (clé 
 | `smtp_from_name` | Texte | Nom expéditeur |
 | `indemnite_forfaitaire` | Décimal | Indemnité forfaitaire JA (€) |
 | `frais_kilometrique` | Décimal | Tarif au km (€) |
+
+> `indemnite_forfaitaire` et `frais_kilometrique` n'ont aucune valeur de repli dans le code : absente ou vide, la clé vaut 0. Les écrans qui en dépendent (EN17, EN21, ED51, ED55, EJA3, EJA4, EA80) affichent alors au chargement la popup `partials/alerte_parametres_frais.php` (« Paramètres de frais manquants », clés en cause ; administrateur : bouton « Ouvrir les paramètres (EA91) », sinon « Prévenez la Ligue »).
+
 | `frais_max_peages` | Décimal | Plafond péages (€) |
 | `frais_max_km` | Décimal | Plafond kilomètres indemnisables |
 | `saison` | Ex : `2025-2026` | Saison en cours |

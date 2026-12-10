@@ -101,7 +101,7 @@ class JaDefiscController extends BaseController
             'urlAttestation' => site_url('attestation-defisc') . '?ja=' . $obf->obfuscate($this->idJa),
             'annee'       => $annee,
             'simulation'  => $this->simulation($annee, $ja),
-            'tauxKm'      => (string) getConfig('frais_kilometrique', '0.30'),
+            'tauxKm'      => tauxKilometrique(),
             'tauxCv'      => $this->tauxParCv(),
             'majoration'  => rtrim(rtrim(number_format((float) getConfig('comptadefisc_majoration_electrique', '20'), 2, ',', ''), '0'), ','),
         ]);
@@ -142,7 +142,7 @@ class JaDefiscController extends BaseController
             'cv'            => $cv,
             'cvRenseigne'   => $cvRenseigne,
             'electrique'    => $electrique,
-            'remboursement' => round($km * (float) getConfig('frais_kilometrique', '0.30'), 2),
+            'remboursement' => round($km * tauxKilometrique(), 2),
             'recu'          => $recu,
             'reduction'     => $recu !== null ? round($recu * self::TAUX_REDUCTION_IMPOT, 2) : null,
             'tauxReduction' => (int) round(self::TAUX_REDUCTION_IMPOT * 100),

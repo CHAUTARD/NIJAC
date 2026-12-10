@@ -811,5 +811,6 @@ $('#btn-justif-joindre').on('click', function () {
 // Recalc initial
 recalcTotal();
 </script>
+<?= view('partials/alerte_parametres_frais') ?>
 </body>
 </html>

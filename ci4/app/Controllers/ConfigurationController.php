@@ -51,8 +51,8 @@ class ConfigurationController extends BaseController
             $deptsActifs       = getConfig('departements_actifs', '14,27,50,61,76');
             $reglesDepts       = getConfig('regles_departements', '{"76":["27"]}');
             $urlLigue          = getConfig('url_ligue', 'https://www.ligue-normandie-tt.fr');
-            $indemniteForfait  = getConfig('indemnite_forfaitaire', '25.00');
-            $fraisKm           = getConfig('frais_kilometrique', '0.30');
+            $indemniteForfait  = getConfig('indemnite_forfaitaire');
+            $fraisKm           = getConfig('frais_kilometrique');
             $cpteFreisKm       = getConfig('compte_frais_km', '62511');
             $cptePrestations   = getConfig('compte_prestations', '62261');
             $codeAnalytique    = getConfig('code_analytique_compta', '04EPR232');
@@ -75,8 +75,8 @@ class ConfigurationController extends BaseController
             $deptsActifs      = '14,27,50,61,76';
             $reglesDepts      = '{"76":["27"]}';
             $urlLigue         = 'https://www.ligue-normandie-tt.fr';
-            $indemniteForfait = '25.00';
-            $fraisKm          = '0.30';
+            $indemniteForfait = '';
+            $fraisKm          = '';
             $cpteFreisKm      = '62511';
             $cptePrestations  = '62261';
             $codeAnalytique   = '04EPR232';

@@ -89,7 +89,7 @@ class DefiscalisationController extends BaseController
      */
     private function requeteAgregee(\PDO $pdo, string $dateDebut, string $dateFin): array
     {
-        $tauxKm  = (float) getConfig('frais_kilometrique', '0.30');
+        $tauxKm  = tauxKilometrique();
         $bareme  = $this->chargerBareme($pdo);
 
         $stmt = $pdo->prepare('

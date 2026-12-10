@@ -553,5 +553,6 @@ $(function () {
 });
 </script>
 <script src="<?= base_url('asset/js/nijac-toast.js') ?>"></script>
+<?= view('partials/alerte_parametres_frais') ?>
 </body>
 </html>

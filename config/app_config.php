@@ -835,6 +835,27 @@ function getConfig(string $cle, string $defaut = ''): string
     return getAllConfig()[$cle] ?? $defaut;
 }
 
+/** Paramètres de frais (EA91) et leur libellé : aucune valeur de repli en dur, absent ou vide = 0. */
+const PARAMETRES_FRAIS = ['indemnite_forfaitaire' => 'Indemnité forfaitaire', 'frais_kilometrique' => 'Frais kilométrique'];
+
+/** Indemnité forfaitaire JA par rencontre CRA (€), config `indemnite_forfaitaire`. */
+function indemniteForfaitaire(): float
+{
+    return (float) getConfig('indemnite_forfaitaire');
+}
+
+/** Tarif kilométrique (€/km), config `frais_kilometrique`. */
+function tauxKilometrique(): float
+{
+    return (float) getConfig('frais_kilometrique');
+}
+
+/** Paramètres de frais absents ou vides en base, [clé => libellé] (popup partials/alerte_parametres_frais.php). */
+function parametresFraisManquants(): array
+{
+    return array_filter(PARAMETRES_FRAIS, static fn ($cle) => trim(getConfig($cle)) === '', ARRAY_FILTER_USE_KEY);
+}
+
 /**
  * Retourne l'email effectif selon l'état du logiciel.
  * En mode Développement, redirige vers l'adresse configurée dans email_developpement.

@@ -595,5 +595,6 @@ $(function () {
 <script src="<?= base_url('asset/js/nijac-csrf.js') ?>"></script>
 <script src="<?= base_url('asset/js/nijac-toast.js') ?>"></script>
 <script src="<?= base_url('asset/js/nijac-sortable-table.js') ?>"></script>
+<?= view('partials/alerte_parametres_frais') ?>
 </body>
 </html>

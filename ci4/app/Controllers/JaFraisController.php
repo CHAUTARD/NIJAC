@@ -80,8 +80,8 @@ class JaFraisController extends ConvocationJaController
             'nomComplet'       => trim(($u['prenom'] ?? '') . ' ' . ($u['nom'] ?? '')),
             'departement'      => $u['id_departement'] ?? '',
             'changeLogin'      => !empty($u['change_login']),
-            'indemniteForfait' => (float) getConfig('indemnite_forfaitaire', '25.00'),
-            'tauxKm'           => (float) getConfig('frais_kilometrique', '0.30'),
+            'indemniteForfait' => indemniteForfaitaire(),
+            'tauxKm'           => tauxKilometrique(),
             'maxPeage'         => (float) getConfig('frais_max_peages', '80'),
             'maxKm'            => (int) getConfig('frais_max_km', '200'),
         ]);

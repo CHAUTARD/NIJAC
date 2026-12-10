@@ -108,7 +108,7 @@ class ComptaController extends BaseController
             $stmt->execute();
 
             // Total dû pour les nominations CRA = péages + km × taux (clé `frais_kilometrique`)
-            $tauxKm = (float) getConfig('frais_kilometrique', '0.30');
+            $tauxKm = tauxKilometrique();
             $data   = $stmt->fetchAll(\PDO::FETCH_ASSOC);
             foreach ($data as &$r) {
                 $r['TotalDu'] = round((float) $r['PeageTotal'] + (float) $r['KmTotal'] * $tauxKm, 2);

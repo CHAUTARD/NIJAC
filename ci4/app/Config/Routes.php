@@ -423,6 +423,10 @@ $routes->post('db-admin/sql', 'DbAdminController::sql', ['filter' => 'adminauth'
 // secours affichés une fois) ou de saisie du code ; les guardChautard() d'EA96/97/98 y renvoient
 // (App\Libraries\TotpChautard) tant que la session n'est pas déverrouillée (30 min glissantes).
 $routes->get('securite-totp', 'TotpController::index', ['filter' => 'adminauth']);
+
+// ── EA80 Arbitrage club avec kilomètres (onglet DBA de E002, lecture seule) ─────
+// adminauth + login CHAUTARD vérifié dans ArbitrageClubKmController (comme l'onglet).
+$routes->get('arbitrage-club-km', 'ArbitrageClubKmController::index', ['filter' => 'adminauth']);
 $routes->post('securite-totp/activer', 'TotpController::activer', ['filter' => 'adminauth']);
 $routes->post('securite-totp/verifier', 'TotpController::verifier', ['filter' => 'adminauth']);
 $routes->post('securite-totp/secours', 'TotpController::secours', ['filter' => 'adminauth']);

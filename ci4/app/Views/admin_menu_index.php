@@ -208,6 +208,7 @@
         .btn-competition-regionale { background-color: #f3e5f5; }
         .btn-equipe-regionale { background-color: #e8f5e9; }
         .btn-messagerie   { background-color: #fff8e1; }
+        .btn-arbitrage-km { background-color: #f1f8e9; border: 2px solid #7cb342; }
 
         .btn-code {
             position: absolute;
@@ -463,6 +464,13 @@
         <?php if ($isChautard): ?>
         <div class="tab-pane fade" id="tab-dba" role="tabpanel">
             <div class="menu-grid">
+
+                <a href="<?= site_url('arbitrage-club-km') ?>" class="menu-btn btn-arbitrage-km">
+                    <span class="btn-code">EA80</span>
+                    <div class="btn-icon"><img src="<?= base_url('img/Arbitrage_club_km.webp') ?>" alt="Arbitrage club avec kilomètres"></div>
+                    <span>Arbitrage club avec kilomètres</span>
+                    <span class="btn-desc">JA ayant saisi des km sur une rencontre en arbitrage Club</span>
+                </a>
 
                 <a href="<?= site_url('fftt-test') ?>" class="menu-btn btn-configuration">
                     <span class="btn-code">EA96</span>

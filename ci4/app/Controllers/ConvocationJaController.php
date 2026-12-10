@@ -193,8 +193,8 @@ class ConvocationJaController extends BaseController
 
         // Arbitrage Club : ni indemnité, ni péage, ni km (seul le rapport JA reste à saisir).
         $arbitrageClub    = $rencontre && !(int) $rencontre['ArbitrageCRA'];
-        $indemniteForfait = $arbitrageClub ? 0.0 : (float) getConfig('indemnite_forfaitaire', '25.00');
-        $tauxKm           = (float) getConfig('frais_kilometrique', '0.30');
+        $indemniteForfait = $arbitrageClub ? 0.0 : indemniteForfaitaire();
+        $tauxKm           = tauxKilometrique();
         $peages           = $arbitrageClub ? 0 : ($frais['Peage'] ?? 0);
         $km               = $arbitrageClub ? 0 : ($frais['Kilometre'] ?? 0); // 0 par défaut (départ du domicile)
         $total            = $indemniteForfait + $peages + ($km * $tauxKm);

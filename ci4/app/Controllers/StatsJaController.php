@@ -213,8 +213,8 @@ class StatsJaController extends BaseController
      */
     private function buildQuery(array $select, string $groupHaving, string $dateDebut, string $dateFin, array $depts, string $deptRencontre = ''): array
     {
-        $indemniteForfait = (float) getConfig('indemnite_forfaitaire', '25.00');
-        $tauxKm           = (float) getConfig('frais_kilometrique', '0.30');
+        $indemniteForfait = indemniteForfaitaire();
+        $tauxKm           = tauxKilometrique();
 
         $selectSql = implode(",\n                    ", $select);
 
@@ -311,7 +311,7 @@ class StatsJaController extends BaseController
             $stmt->execute($params);
             $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
-            $tauxKm = (float) getConfig('frais_kilometrique', '0.30');
+            $tauxKm = tauxKilometrique();
             foreach ($rows as &$r) {
                 $r['montant_km'] = (float) $r['total_km'] * $tauxKm;
             }
@@ -331,7 +331,7 @@ class StatsJaController extends BaseController
                 'ok'     => true,
                 'rows'   => $rows,
                 'totaux' => $totaux,
-                'cfg'    => ['indem' => (float) getConfig('indemnite_forfaitaire', '25.00'), 'taux_km' => (float) getConfig('frais_kilometrique', '0.30')],
+                'cfg'    => ['indem' => indemniteForfaitaire(), 'taux_km' => tauxKilometrique()],
             ]);
         });
     }
@@ -557,7 +557,7 @@ class StatsJaController extends BaseController
         $out = fopen('php://temp', 'r+');
         fwrite($out, "\xEF\xBB\xBF");
         fputcsv($out, ['Nom', 'Prénom', 'Grade', 'Club', 'Arbitrages', 'Arbitrages Club', 'Km', 'Montant km (€)', 'Péages (€)', 'Indemnité (€)', 'Total (€)'], ';');
-        $tauxKm = (float) getConfig('frais_kilometrique', '0.30');
+        $tauxKm = tauxKilometrique();
         foreach ($rows as $r) {
             fputcsv($out, [
                 csvSafe($r['Nom']), csvSafe($r['Prenom']), csvSafe($r['Grade']), csvSafe($r['Club']),

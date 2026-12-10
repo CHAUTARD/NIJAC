@@ -230,5 +230,6 @@ $('#btn-cg').on('click', function () {
         .always(function () { $b.prop('disabled', false); });
 });
 </script>
+<?= view('partials/alerte_parametres_frais') ?>
 </body>
 </html>

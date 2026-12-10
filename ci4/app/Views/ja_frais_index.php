@@ -229,5 +229,6 @@ $(() => {
     charger();
 });
 </script>
+<?= view('partials/alerte_parametres_frais') ?>
 </body>
 </html>
