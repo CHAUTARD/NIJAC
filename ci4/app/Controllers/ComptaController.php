@@ -57,6 +57,28 @@ class ComptaController extends BaseController
     }
 
     /**
+     * Total de n.$col (Kilometre | Peage) des rencontres CRA de l'année civile du JA j, un seul
+     * déplacement par jour comme EN17 / l'export d'EN28 : seule la 1re rencontre du jour qui porte
+     * une valeur (heure la plus précoce, puis Id_Nomination) compte, les suivantes valent 0.
+     */
+    private function sqlTotalUneFoisParJour(string $col, int $annee): string
+    {
+        return "(SELECT COALESCE(SUM(n.$col), 0)
+                   FROM nomination n
+                   JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
+                   JOIN rencontre r ON r.Id_Rencontre = n.Id_Rencontre AND r.ArbitrageCRA = 1 AND YEAR(r.Date) = $annee
+                  WHERE d.Id_JA = j.Id_JA
+                    AND NOT EXISTS (
+                        SELECT 1 FROM nomination n2
+                        JOIN disponible d2 ON d2.Id_Disponible = n2.Id_Disponible
+                        JOIN rencontre  r2 ON r2.Id_Rencontre  = n2.Id_Rencontre
+                        WHERE d2.Id_JA = j.Id_JA AND r2.ArbitrageCRA = 1 AND r2.Date = r.Date AND n2.$col > 0
+                          AND n2.Id_Nomination <> n.Id_Nomination
+                          AND (COALESCE(r2.Heure, '00:00:00') < COALESCE(r.Heure, '00:00:00')
+                               OR (COALESCE(r2.Heure, '00:00:00') = COALESCE(r.Heure, '00:00:00') AND n2.Id_Nomination < n.Id_Nomination))))";
+    }
+
+    /**
      * ED55 – Liste des JA du périmètre sans NumCompteEBP (ou tous si ?tous=1).
      * Pour les JA défiscalisés : total des kilomètres arbitrés (rencontres
      * de l'année civile `?annee`), puissance fiscale et énergie du véhicule.
@@ -77,16 +99,8 @@ class ComptaController extends BaseController
                     j.Id_JA, j.Nom, j.Prenom, j.CodeDept, j.JA1, j.JA2, j.JA3, j.JAN, j.JAI,
                     COALESCE(j.NumCompteEBP, '') AS NumCompteEBP,
                     j.Defiscalisation, j.PuissanceFiscale, j.VehiculeElectrique,
-                    (SELECT COALESCE(SUM(n.Kilometre), 0)
-                       FROM nomination n
-                       JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
-                       JOIN rencontre r ON r.Id_Rencontre = n.Id_Rencontre AND r.ArbitrageCRA = 1 AND YEAR(r.Date) = $annee
-                      WHERE d.Id_JA = j.Id_JA) AS KmTotal,
-                    (SELECT COALESCE(SUM(n.Peage), 0)
-                       FROM nomination n
-                       JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
-                       JOIN rencontre r ON r.Id_Rencontre = n.Id_Rencontre AND r.ArbitrageCRA = 1 AND YEAR(r.Date) = $annee
-                      WHERE d.Id_JA = j.Id_JA) AS PeageTotal
+                    {$this->sqlTotalUneFoisParJour('Kilometre', $annee)} AS KmTotal,
+                    {$this->sqlTotalUneFoisParJour('Peage', $annee)} AS PeageTotal
                 FROM ja j
                 WHERE $where
                 ORDER BY j.Nom, j.Prenom

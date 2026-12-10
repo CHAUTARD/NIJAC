@@ -25,6 +25,9 @@ Délègue les tâches suivantes à un sous-agent (outil Agent) en précisant le 
 ## Vérification
 - Relis le diff avant de conclure
 
+## Revue de simplification
+Quand je le demande : passe en revue tout ce que tu viens de construire. Repère ce qui peut être supprimé : code inutilisé, logique en double, complexité inutile. Donne-moi une liste classée des suppressions, avec ce que chacune fait gagner. Attends mon accord, puis fais les modifications sans casser rien de ce qui fonctionne.
+
 # Régles du projet
 Commence chaque réponse par mon prénom.
 Adapte-toi au style du code retour.

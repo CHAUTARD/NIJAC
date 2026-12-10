@@ -159,10 +159,27 @@
     </div>
     <div id="table-wrap" style="display:none;">
         <div id="table-section-title" class="chart-section-title"></div>
-        <div class="mb-2 no-print">
+        <div class="mb-2 no-print d-flex align-items-center gap-3">
             <button class="btn btn-sm btn-outline-success" id="btn-export-csv">
                 <i class="bi bi-filetype-csv me-1"></i>Export CSV
             </button>
+            <span class="combo-field">
+                <label for="filtre-dept-rencontre" title="Département de la salle du club recevant">Département de la rencontre</label>
+                <select id="filtre-dept-rencontre">
+                    <option value="">Tous</option>
+                    <?php foreach ($deptsActifs as $d): ?>
+                    <option value="<?= esc($d['CodeDept']) ?>"><?= esc($d['CodeDept'] . ' — ' . $d['nom']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </span>
+            <span class="combo-field">
+                <label for="filtre-total-frais">Total frais</label>
+                <select id="filtre-total-frais">
+                    <option value="">Tous</option>
+                    <option value="0">= 0</option>
+                    <option value="1">&gt; 0</option>
+                </select>
+            </span>
         </div>
         <table class="stats-table" id="stats-table">
             <thead>
@@ -215,7 +232,9 @@ function gradeBadge(g) {
 }
 
 function renderTable() {
-    const sorted = [..._rows].sort((a, b) => {
+    const fTotal = $('#filtre-total-frais').val();
+    const lignes = _rows.filter(r => fTotal === '' || String(+(parseFloat(r.total_frais) > 0)) === fTotal);
+    const sorted = lignes.sort((a, b) => {
         // Colonne Juge-Arbitre : rang serveur (Nom puis Prénom, collation MySQL) plutôt
         // qu'une comparaison JS sensible aux accents et ignorant le prénom.
         if (sortState.col === 'Nom') return sortState.asc ? a._rang - b._rang : b._rang - a._rang;
@@ -240,6 +259,18 @@ function renderTable() {
         <td class="num"><strong>${fmt2(r.total_frais)}</strong></td>
     </tr>`).join(''));
 
+    // Totaux des lignes affichées (= totaux serveur quand le filtre est sur « Tous »)
+    const somme = c => lignes.reduce((s, r) => s + (parseFloat(r[c]) || 0), 0);
+    $('#stats-tfoot').html(`<tr>
+        <td colspan="3">Total (${lignes.length} JA)</td>
+        <td class="num">${somme('nb_arbitrages')}</td>
+        <td class="num">${somme('nb_arbitrages_club')}</td>
+        <td class="num">${Math.round(somme('total_km'))}</td>
+        <td class="num">${fmt2(somme('montant_km'))}</td>
+        <td class="num">${fmt2(somme('total_peages'))}</td>
+        <td class="num">${fmt2(somme('total_indemnite'))}</td>
+        <td class="num">${fmt2(somme('total_frais'))}</td>
+    </tr>`);
     refreshTriEntetes();
 }
 
@@ -247,25 +278,13 @@ function chargerTableau(phase, annee) {
     // Masqué d'emblée : sans ça, une phase vide / pas commencée / en erreur laissait
     // à l'écran le tableau de la sélection précédente.
     $('#table-wrap').hide();
-    $.getJSON(`${BASE}/donnees`, { phase, annee }).done(r => {
+    $.getJSON(`${BASE}/donnees`, { phase, annee, dept: $('#filtre-dept-rencontre').val() }).done(r => {
         if (!r.ok) { nijacToast(r.msg || 'Erreur serveur.', 'danger'); return; }
         _rows = r.rows.map((row, i) => ({ ...row, _rang: i }));
-        if (!_rows.length) { nijacToast('Aucun arbitrage sur cette période.', 'info'); return; }
-
         $('#table-section-title').text(`6. Arbitrages et frais par Juge-Arbitre — Phase ${phase}, saison ${annee}‑${+annee + 1}`);
         renderTable();
-        const t = r.totaux;
-        $('#stats-tfoot').html(`<tr>
-            <td colspan="3">Total (${_rows.length} JA)</td>
-            <td class="num">${t.nb_arbitrages}</td>
-            <td class="num">${t.nb_arbitrages_club}</td>
-            <td class="num">${parseInt(t.total_km)}</td>
-            <td class="num">${fmt2(t.montant_km)}</td>
-            <td class="num">${fmt2(t.total_peages)}</td>
-            <td class="num">${fmt2(t.total_indemnite)}</td>
-            <td class="num">${fmt2(t.total_frais)}</td>
-        </tr>`);
         $('#table-wrap').show();
+        if (!_rows.length) nijacToast('Aucun arbitrage sur cette période.', 'info');
     }).fail(() => nijacToast('Erreur de communication.', 'danger'));
 }
 
@@ -507,13 +526,16 @@ function charger() {
 }
 
 $('#btn-charger').on('click', charger);
+$('#filtre-total-frais').on('change', renderTable);
+$('#filtre-dept-rencontre').on('change', () => chargerTableau($('#filtre-phase').val(), $('#filtre-annee').val()));
 
 $('#filtre-phase, #filtre-annee').on('change', charger);
 
 $('#btn-export-csv').on('click', function () {
     const phase = $('#filtre-phase').val();
     const annee = $('#filtre-annee').val();
-    window.open(`${BASE}/export-csv?phase=${encodeURIComponent(phase)}&annee=${encodeURIComponent(annee)}`);
+    const total = $('#filtre-total-frais').val();
+    window.open(`${BASE}/export-csv?phase=${encodeURIComponent(phase)}&annee=${encodeURIComponent(annee)}&total=${encodeURIComponent(total)}&dept=${encodeURIComponent($('#filtre-dept-rencontre').val())}`);
 });
 
 // Chargement initial

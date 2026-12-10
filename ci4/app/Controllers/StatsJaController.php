@@ -167,6 +167,22 @@ class StatsJaController extends BaseController
         return [$phase, $annee];
     }
 
+    /** Départements actifs du périmètre de l'utilisateur (getDepartementsAutorises) : choix du filtre « Département de la rencontre ». */
+    private function deptsConcernes(): array
+    {
+        $autorises = array_map('strval', getDepartementsAutorises($_SESSION['utilisateur']['id_departement'] ?? null));
+
+        return array_values(array_filter(getDeptActifs(), static fn ($d) => in_array((string) $d['CodeDept'], $autorises, true)));
+    }
+
+    /** Département de la rencontre demandé (GET `dept`), seulement s'il est proposé ; '' = tous. */
+    private function deptRencontreRequete(): string
+    {
+        $dept = (string) $this->request->getGet('dept');
+
+        return in_array($dept, array_map('strval', array_column($this->deptsConcernes(), 'CodeDept')), true) ? $dept : '';
+    }
+
     public function index()
     {
         $u = $_SESSION['utilisateur'] ?? [];
@@ -182,6 +198,7 @@ class StatsJaController extends BaseController
             'defaultPhase'  => $defaultPhase,
             'defaultAnnee'  => $defaultAnnee,
             'anneesDispo'   => range($anneeCourante, $anneeCourante - 6),
+            'deptsActifs'   => $this->deptsConcernes(),
         ];
 
         return view('stats_ja_index', $data);
@@ -194,7 +211,7 @@ class StatsJaController extends BaseController
      *
      * @return array{0: string, 1: array<string,mixed>}
      */
-    private function buildQuery(array $select, string $groupHaving, string $dateDebut, string $dateFin, array $depts): array
+    private function buildQuery(array $select, string $groupHaving, string $dateDebut, string $dateFin, array $depts, string $deptRencontre = ''): array
     {
         $indemniteForfait = (float) getConfig('indemnite_forfaitaire', '25.00');
         $tauxKm           = (float) getConfig('frais_kilometrique', '0.30');
@@ -212,6 +229,10 @@ class StatsJaController extends BaseController
             LEFT JOIN Club  cl   ON cl.Id_Club      = ja.Id_Club
             " . sqlJoinSallePrincipale('cl.Id_Club', 's') . "
             LEFT JOIN laposte lp ON lp.Id_LaPoste   = s.Id_Laposte
+            " . ($deptRencontre === '' ? '' : "
+            JOIN equipe     edr  ON edr.Id_Equipe   = r.Id_EquipeDom
+            " . sqlJoinSallePrincipale('edr.Id_Club', 'sr') . "
+            LEFT JOIN laposte lpr ON lpr.Id_LaPoste = sr.Id_Laposte") . "
             WHERE r.Date BETWEEN :debut AND :fin
         ";
         $params = [
@@ -234,6 +255,12 @@ class StatsJaController extends BaseController
             // Aucun département autorisé résolu : échouer fermé (aucune ligne)
             // plutôt que d'omettre le filtre et exposer tous les départements.
             $sql .= ' AND 1 = 0';
+        }
+
+        // Département où le JA a officié : salle principale du club recevant (même règle que les graphes)
+        if ($deptRencontre !== '') {
+            $sql .= ' AND LEFT(COALESCE(lpr.CodePostal, sr.Cp), 2) = :deptR';
+            $params[':deptR'] = str_pad($deptRencontre, 2, '0', STR_PAD_LEFT);
         }
 
         $sql .= $groupHaving;
@@ -277,7 +304,7 @@ class StatsJaController extends BaseController
                 ' . self::SQL_ORDRE_JA,
                 $dateDebut,
                 $dateFin,
-                $depts
+                $depts, $this->deptRencontreRequete()
             );
 
             $stmt = $pdo->prepare($sql);
@@ -514,12 +541,18 @@ class StatsJaController extends BaseController
             ' GROUP BY ja.Id_JA, ja.Nom, ja.Prenom, ja.JA1, ja.JA2, ja.JA3, ja.JAN, ja.JAI, cl.Nom HAVING Arbitrages > 0' . self::SQL_ORDRE_JA,
             $dateDebut,
             $dateFin,
-            $depts
+            $depts, $this->deptRencontreRequete()
         );
 
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
         $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+
+        // Filtre « Total frais » de l'écran : '0' = total nul, '1' = total > 0, sinon tous.
+        $fTotal = (string) $this->request->getGet('total');
+        if ($fTotal === '0' || $fTotal === '1') {
+            $rows = array_filter($rows, static fn ($r) => (round((float) $r['Total'], 2) > 0) === ($fTotal === '1'));
+        }
 
         $out = fopen('php://temp', 'r+');
         fwrite($out, "\xEF\xBB\xBF");
