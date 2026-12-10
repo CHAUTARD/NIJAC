@@ -19,6 +19,7 @@ class ComptaController extends BaseController
     {
         require_once __DIR__ . '/../../../config/db.php';
         require_once __DIR__ . '/../../../config/app_config.php';
+        require_once __DIR__ . '/../../../config/helpers.php';   // barème kilométrique (export défiscalisation)
     }
 
     private function tryJson(\Closure $fn): ResponseInterface
@@ -205,6 +206,11 @@ class ComptaController extends BaseController
                         continue; // 0 ou 2 colonnes numériques → en-tête, sous-totaux, ligne vide…
                     }
                     [$compte, $nom] = $aNum ? [str_replace(' ', '', $a), $b] : [str_replace(' ', '', $b), $a];
+                    // Export ED55 : prénom en 3e colonne (une colonne EBP chiffrée n'est jamais recollée).
+                    $c = trim((string) ($row[2] ?? ''));
+                    if ($aNum && $c !== '' && !preg_match('/\d/', $c)) {
+                        $nom .= ' ' . $c;
+                    }
                     if ($nom === '' || $compte === '' || strlen($compte) > 20) {
                         continue;
                     }
@@ -271,36 +277,91 @@ class ComptaController extends BaseController
     }
 
     /**
-     * ED55 – Export CSV « compte;nom » (NOM en majuscules + Prénom), réimportable
-     * tel quel par importEbp(). Restreint aux JA du périmètre défiscalisés
-     * (Defiscalisation = 1) ayant au moins un kilomètre arbitré (SUM > 0) ;
-     * NumCompteEBP éventuellement vide.
+     * ED55 – Export CSV « compte;nom;prenom;… » des JA ayant des rencontres CRA de l'année
+     * civile `?annee` du choix demandé (`?defisc=1` défiscalisées avec km > 0, défaut ; `0` non défiscalisées). Choix par rencontre = `nomination.Defiscalisation`
+     * si les frais ont été saisis (DateSaisie), sinon `ja.Defiscalisation` (même règle qu'EN21).
+     * Km et péages : un seul déplacement par jour comme EN17 (1re rencontre CRA du jour qui en porte),
+     * puis seules les rencontres du choix demandé sont cumulées. Montant = km × `frais_kilometrique`
+     * (sans défiscalisation) ou barème fiscal montantBaremeKilometrique() selon CV / énergie comme ED51 (défiscalisation, vide si CV absente),
+     * Indemnité = nb × `indemnite_forfaitaire` (export sans défiscalisation seulement : ni colonne ni total en défiscalisation). Réimportable par importEbp() (nom + prénom recollés).
      */
     public function exportCsv(): ResponseInterface
     {
         return $this->tryJson(function () {
             $pdo = getPDO();
 
-            $annee = $this->anneeCivile();
+            $annee = $this->anneeCivile();   // entier : interpolé sans risque
+            $jour  = date('Y-m-d');          // format fixe : interpolé sans risque
             $stmt  = $pdo->prepare("
-                SELECT COALESCE(j.NumCompteEBP, '') AS NumCompteEBP, j.Nom, j.Prenom
-                FROM ja j
-                WHERE j.Defiscalisation = 1
-                  AND (SELECT COALESCE(SUM(n.Kilometre), 0)
-                         FROM nomination n
-                         JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
-                         JOIN rencontre r ON r.Id_Rencontre = n.Id_Rencontre AND r.ArbitrageCRA = 1 AND YEAR(r.Date) = $annee
-                        WHERE d.Id_JA = j.Id_JA) > 0
-                ORDER BY j.Nom, j.Prenom
+                SELECT j.Id_JA, COALESCE(j.NumCompteEBP, '') AS NumCompteEBP, j.Nom, j.Prenom, j.PuissanceFiscale, j.VehiculeElectrique, r.Date,
+                       COALESCE(n.Kilometre, 0) AS Kilometre, COALESCE(n.Peage, 0) AS Peage,
+                       CASE WHEN n.DateSaisie IS NOT NULL AND n.DateSaisie <> '0000-00-00' THEN n.Defiscalisation ELSE j.Defiscalisation END AS Defisc
+                FROM nomination n
+                JOIN disponible d ON d.Id_Disponible = n.Id_Disponible
+                JOIN ja j         ON j.Id_JA = d.Id_JA
+                JOIN rencontre r  ON r.Id_Rencontre = n.Id_Rencontre AND r.ArbitrageCRA = 1 AND YEAR(r.Date) = $annee
+                                 AND r.Date <= '$jour'   -- rencontres passées seulement, comme EN17
+                ORDER BY j.Nom, j.Prenom, j.Id_JA, r.Date, COALESCE(r.Heure, '00:00:00'), n.Id_Nomination
             ");
             $stmt->execute();
 
-            // Nom : sans ; ni saut de ligne (colonnes décalées) et neutralisé contre les formules Excel ;
-            // l'apostrophe éventuelle est sans effet sur le ré-import (normNom() ne garde que A-Z0-9).
-            $lignes = ['compte;nom'];
+            $avecDefisc = $this->request->getGet('defisc') === '0' ? 0 : 1;
+            $tauxKm    = tauxKilometrique();
+            $indemnite = indemniteForfaitaire();
+            $parJa     = [];
+            $vus       = [];   // [Id_JA|date|col] => true : km / péage déjà comptés ce jour-là
             foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
-                $nomComplet = trim(mb_strtoupper($r['Nom'] ?? '', 'UTF-8') . ' ' . ($r['Prenom'] ?? ''));
-                $lignes[]   = $r['NumCompteEBP'] . ';' . csvSafe(str_replace([';', "\r", "\n"], [',', ' ', ' '], $nomComplet));
+                $id = $r['Id_JA'];
+                foreach (['Kilometre', 'Peage'] as $col) {
+                    $cle = "$id|{$r['Date']}|$col";
+                    if ((float) $r[$col] > 0) {
+                        if (isset($vus[$cle])) { $r[$col] = 0; } else { $vus[$cle] = true; }
+                    }
+                }
+                $parJa[$id] ??= ['compte' => $r['NumCompteEBP'], 'nom' => $r['Nom'], 'prenom' => $r['Prenom'],
+                                'cv' => $r['PuissanceFiscale'], 'elec' => (int) $r['VehiculeElectrique'], 'nb' => 0, 'km' => 0, 'peage' => 0.0,
+                                'nbAutre' => 0];
+                if ((int) $r['Defisc'] !== $avecDefisc) {
+                    $parJa[$id]['nbAutre']++;   // export sans défisc : arbitrages défiscalisés → ligne « Indemnités défisc. »
+                    continue;
+                }
+                $parJa[$id]['nb']++;
+                $parJa[$id]['km']    += (int) $r['Kilometre'];
+                $parJa[$id]['peage'] += (float) $r['Peage'];
+            }
+
+            // Nom / prénom : sans ; ni saut de ligne (colonnes décalées) et neutralisés contre les formules Excel ;
+            // l'apostrophe éventuelle est sans effet sur le ré-import (normNom() ne garde que A-Z0-9).
+            $txt    = static fn ($v) => csvSafe(str_replace([';', "\r", "\n"], [',', ' ', ' '], (string) $v));
+            $eur    = static fn (float $v) => number_format($v, 2, ',', '');
+            // Défiscalisation : CV / Énergie, montant km au barème fiscal (comme ED51), pas d'indemnité (ni colonne ni total).
+            $bareme = $avecDefisc ? chargerBaremeKilometrique($pdo) : null;
+            // Sans défisc : colonne Type, ligne « Frais » (rencontres non défiscalisées) puis, pour un JA ayant aussi des
+            // rencontres défiscalisées, ligne « Indemnités défisc. » (leur nombre et leur indemnité, km / péages à 0 :
+            // les km de ces rencontres sont dans l'export Défisc).
+            $lignes = ["compte;nom;prénom;" . ($avecDefisc ? '' : 'Type;') . "Nombre d'arbitrages;Km;" . ($avecDefisc ? 'CV;Énergie;' : '') . 'Montant km;Péage;' . ($avecDefisc ? '' : 'Indemnité;') . 'Total'];
+            foreach ($parJa as $j) {
+                $ident = [$j['compte'], $txt(mb_strtoupper($j['nom'] ?? '', 'UTF-8')), $txt(trim($j['prenom'] ?? ''))];
+                if (!$avecDefisc && $j['nb'] > 0) {
+                    $montant  = round($j['km'] * $tauxKm, 2);
+                    $indem    = round($j['nb'] * $indemnite, 2);
+                    $lignes[] = implode(';', array_merge($ident, ['Frais', $j['nb'], $j['km'], $eur($montant), $eur($j['peage']), $eur($indem), $eur($montant + $j['peage'] + $indem)]));
+                }
+                if (!$avecDefisc && $j['nbAutre'] > 0) {
+                    $indem    = round($j['nbAutre'] * $indemnite, 2);
+                    $lignes[] = implode(';', array_merge($ident, ['Indemnités défisc.', $j['nbAutre'], 0, $eur(0), $eur(0), $eur($indem), $eur($indem)]));
+                }
+                if (!$avecDefisc || $j['nb'] === 0 || $j['km'] <= 0) {   // défiscalisation = abandon de frais km
+                    continue;
+                }
+                $cv      = $j['cv'] !== null && $j['cv'] !== '' ? (int) $j['cv'] : null;
+                // Barème : null si CV non renseignée ou hors barème → montant et total laissés vides (à compléter)
+                $montant = montantBaremeKilometrique($bareme, $cv, (float) $j['km'], (bool) $j['elec']);
+                $lignes[] = implode(';', array_merge(
+                    $ident, [$j['nb'], $j['km'], $cv ?? '', $j['elec'] ? 'Élec.' : 'Therm.'],
+                    [$montant === null ? '' : $eur($montant), $eur($j['peage'])],
+                    [$montant === null ? '' : $eur($montant + $j['peage'])]
+                ));
             }
 
             return $this->response->setJSON(['ok' => true, 'csv' => implode("\n", $lignes)]);

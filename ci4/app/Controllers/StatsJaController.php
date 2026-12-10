@@ -46,6 +46,72 @@ class StatsJaController extends BaseController
     {
         require_once __DIR__ . '/../../../config/db.php';
         require_once __DIR__ . '/../../../config/app_config.php';
+        require_once __DIR__ . '/../../../config/helpers.php';   // barème kilométrique (lignes défiscalisées)
+    }
+
+    /**
+     * Montant km et total des lignes du tableau 6 (une ligne par JA et par choix de défiscalisation
+     * `nomination.Defiscalisation` d'une rencontre CRA — un arbitrage club n'est jamais défiscalisé) : ligne défiscalisée → barème fiscal `montantBaremeKilometrique()`
+     * selon CV / énergie du véhicule (comme ED51, null si CV absente ou hors barème : montant inconnu,
+     * exclu du total), son indemnité reportée sur la ligne non défiscalisée du JA (arbitrages + indemnités, juste en dessous),
+     * ou, s'il n'en a pas, sur une ligne « Indemnités » ajoutée (Ligne = 'indemnite', compteurs / km / péages à 0) : 2 lignes
+     * au plus par JA. Ligne non défiscalisée : km × `frais_kilometrique`. Total = montant km + péages + indemnité.
+     */
+    private function calculerFrais(array $rows, \PDO $pdo): array
+    {
+        $tauxKm = tauxKilometrique();
+        $bareme = null;
+        $out    = [];
+        // Arbitrages club du JA (toujours sur sa ligne non défiscalisée) : rappelés, sans être recomptés,
+        // sur ses lignes défiscalisée et « Indemnités ».
+        $club = [];
+        $indemDefisc = [];   // Id_JA => indemnité des rencontres défiscalisées, reportée sur la ligne non défiscalisée
+        $nbDefisc    = [];   // Id_JA => arbitrages défiscalisés, comptés sur la ligne non défiscalisée (tous les arbitrages du JA)
+        $cleNb       = $rows && array_key_exists('nb_arbitrages', $rows[0]) ? 'nb_arbitrages' : 'Arbitrages';   // écran / export CSV
+        foreach ($rows as $r) {
+            if (empty($r['Defisc'])) {
+                $club[$r['Id_JA']] = (int) ($r['nb_arbitrages_club'] ?? $r['ArbitragesClub']);
+            } else {
+                $indemDefisc[$r['Id_JA']] = (float) $r['total_indemnite'];
+                $nbDefisc[$r['Id_JA']]    = (int) $r[$cleNb];
+            }
+        }
+        foreach ($rows as $r) {
+            $km         = (float) $r['total_km'];
+            $r['Ligne'] = '';
+            $indemnite  = null;
+            if (!empty($r['Defisc'])) {
+                $bareme ??= chargerBaremeKilometrique($pdo);
+                $cv = $r['PuissanceFiscale'] !== null && $r['PuissanceFiscale'] !== '' ? (int) $r['PuissanceFiscale'] : null;
+                $r['montant_km'] = $km > 0 ? montantBaremeKilometrique($bareme, $cv, $km, !empty($r['VehiculeElectrique'])) : 0.0;
+                $r['Ligne']      = 'defisc';
+                $r['nb_club_affiche'] = $club[$r['Id_JA']] ?? 0;
+                // Indemnité des rencontres défiscalisées : sur la ligne arbitrages + indemnités du JA (sinon ligne « Indemnités »).
+                $indemnite            = (float) $r['total_indemnite'];
+                $r['total_indemnite'] = 0;
+                if (isset($club[$r['Id_JA']])) {
+                    // Arbitrages comptés sur la ligne arbitrages + indemnités : ici rappelés seulement (pas de double compte).
+                    $r['nb_defisc_affiche'] = (int) $r[$cleNb];
+                    $r[$cleNb]              = 0;
+                }
+            } else {
+                $r['montant_km'] = $km * $tauxKm;
+                $r['total_indemnite'] = (float) $r['total_indemnite'] + ($indemDefisc[$r['Id_JA']] ?? 0);
+                $r[$cleNb]            = (int) $r[$cleNb] + ($nbDefisc[$r['Id_JA']] ?? 0);
+            }
+            $r['total_frais'] = (float) ($r['montant_km'] ?? 0) + (float) $r['total_peages'] + (float) $r['total_indemnite'];
+            $out[] = $r;
+            if ($indemnite > 0 && !isset($club[$r['Id_JA']])) {   // pas de ligne non défiscalisée pour recevoir l'indemnité
+                $out[] = array_merge($r, [
+                    // nb_indemnites : arbitrages CRA indemnisés, affiché seulement (nb_arbitrages reste à 0 : pas de double compte dans les totaux)
+                    'nb_indemnites' => (int) ($r['nb_arbitrages'] ?? $r['Arbitrages']),
+                    'Ligne' => 'indemnite', 'nb_arbitrages' => 0, 'nb_arbitrages_club' => 0, 'Arbitrages' => 0, 'ArbitragesClub' => 0,
+                    'total_km' => 0, 'montant_km' => 0.0, 'total_peages' => 0, 'total_indemnite' => $indemnite, 'total_frais' => $indemnite,
+                ]);
+            }
+        }
+
+        return $out;
     }
 
     private function tryJson(\Closure $fn): ResponseInterface
@@ -167,22 +233,6 @@ class StatsJaController extends BaseController
         return [$phase, $annee];
     }
 
-    /** Départements actifs du périmètre de l'utilisateur (getDepartementsAutorises) : choix du filtre « Département de la rencontre ». */
-    private function deptsConcernes(): array
-    {
-        $autorises = array_map('strval', getDepartementsAutorises($_SESSION['utilisateur']['id_departement'] ?? null));
-
-        return array_values(array_filter(getDeptActifs(), static fn ($d) => in_array((string) $d['CodeDept'], $autorises, true)));
-    }
-
-    /** Département de la rencontre demandé (GET `dept`), seulement s'il est proposé ; '' = tous. */
-    private function deptRencontreRequete(): string
-    {
-        $dept = (string) $this->request->getGet('dept');
-
-        return in_array($dept, array_map('strval', array_column($this->deptsConcernes(), 'CodeDept')), true) ? $dept : '';
-    }
-
     public function index()
     {
         $u = $_SESSION['utilisateur'] ?? [];
@@ -198,7 +248,6 @@ class StatsJaController extends BaseController
             'defaultPhase'  => $defaultPhase,
             'defaultAnnee'  => $defaultAnnee,
             'anneesDispo'   => range($anneeCourante, $anneeCourante - 6),
-            'deptsActifs'   => $this->deptsConcernes(),
         ];
 
         return view('stats_ja_index', $data);
@@ -211,10 +260,9 @@ class StatsJaController extends BaseController
      *
      * @return array{0: string, 1: array<string,mixed>}
      */
-    private function buildQuery(array $select, string $groupHaving, string $dateDebut, string $dateFin, array $depts, string $deptRencontre = ''): array
+    private function buildQuery(array $select, string $groupHaving, string $dateDebut, string $dateFin, array $depts): array
     {
         $indemniteForfait = indemniteForfaitaire();
-        $tauxKm           = tauxKilometrique();
 
         $selectSql = implode(",\n                    ", $select);
 
@@ -224,23 +272,18 @@ class StatsJaController extends BaseController
             FROM ja
             JOIN disponible dn   ON dn.Id_JA = ja.Id_JA
             JOIN nomination n    ON n.Id_Disponible = dn.Id_Disponible
-                                AND n.DateSaisie IS NOT NULL AND n.DateSaisie <> '0000-00-00'
             JOIN rencontre  r    ON r.Id_Rencontre  = n.Id_Rencontre
             LEFT JOIN Club  cl   ON cl.Id_Club      = ja.Id_Club
             " . sqlJoinSallePrincipale('cl.Id_Club', 's') . "
             LEFT JOIN laposte lp ON lp.Id_LaPoste   = s.Id_Laposte
-            " . ($deptRencontre === '' ? '' : "
-            JOIN equipe     edr  ON edr.Id_Equipe   = r.Id_EquipeDom
-            " . sqlJoinSallePrincipale('edr.Id_Club', 'sr') . "
-            LEFT JOIN laposte lpr ON lpr.Id_LaPoste = sr.Id_Laposte") . "
             WHERE r.Date BETWEEN :debut AND :fin
         ";
         $params = [
             ':indem'  => $indemniteForfait,
-            ':taux'   => $tauxKm,
-            ':indem2' => $indemniteForfait,
             ':debut'  => $dateDebut,
-            ':fin'    => $dateFin,
+            // Toute nomination d'une rencontre passée compte, frais saisis ou non (2e arbitrage du jour sans km
+            // mais indemnisé) ; une rencontre à venir n'est pas encore un arbitrage.
+            ':fin'    => min($dateFin, date('Y-m-d')),
         ];
 
         if ($depts) {
@@ -255,12 +298,6 @@ class StatsJaController extends BaseController
             // Aucun département autorisé résolu : échouer fermé (aucune ligne)
             // plutôt que d'omettre le filtre et exposer tous les départements.
             $sql .= ' AND 1 = 0';
-        }
-
-        // Département où le JA a officié : salle principale du club recevant (même règle que les graphes)
-        if ($deptRencontre !== '') {
-            $sql .= ' AND LEFT(COALESCE(lpr.CodePostal, sr.Cp), 2) = :deptR';
-            $params[':deptR'] = str_pad($deptRencontre, 2, '0', STR_PAD_LEFT);
         }
 
         $sql .= $groupHaving;
@@ -289,33 +326,28 @@ class StatsJaController extends BaseController
                     'ja.Prenom',
                     sqlGradesJa('ja') . ' AS Grade',
                     'cl.Nom                             AS Club',
-                    'COUNT(n.Id_Nomination)             AS nb_arbitrages',
+                    self::SQL_NB_CRA . '               AS nb_arbitrages',   // arbitrages CRA (indemnisés) ; club à part
                     self::SQL_NB_CLUB . '               AS nb_arbitrages_club',
                     self::SQL_KM . '                    AS total_km',
                     self::SQL_PEAGE . '                 AS total_peages',
                     self::SQL_NB_CRA . ' * :indem       AS total_indemnite',
-                    self::SQL_KM . ' * :taux
-                        + ' . self::SQL_PEAGE . '
-                        + ' . self::SQL_NB_CRA . ' * :indem2 AS total_frais',
+                    '(r.ArbitrageCRA = 1 AND (CASE WHEN n.DateSaisie IS NOT NULL AND n.DateSaisie <> \'0000-00-00\' THEN n.Defiscalisation ELSE ja.Defiscalisation END) = 1) AS Defisc',   // choix de la rencontre si frais saisis, sinon celui de la fiche (EN21) ; club : jamais défiscalisé
+                    'ja.PuissanceFiscale',
+                    'ja.VehiculeElectrique',
                 ],
                 '
-                GROUP BY ja.Id_JA, ja.Nom, ja.Prenom, ja.JA1, ja.JA2, ja.JA3, ja.JAN, ja.JAI, cl.Nom
-                HAVING nb_arbitrages > 0
-                ' . self::SQL_ORDRE_JA,
+                GROUP BY ja.Id_JA, ja.Nom, ja.Prenom, ja.JA1, ja.JA2, ja.JA3, ja.JAN, ja.JAI, cl.Nom,
+                         Defisc, ja.PuissanceFiscale, ja.VehiculeElectrique
+                HAVING COUNT(n.Id_Nomination) > 0
+                ' . self::SQL_ORDRE_JA . ', Defisc DESC',
                 $dateDebut,
                 $dateFin,
-                $depts, $this->deptRencontreRequete()
+                $depts
             );
 
             $stmt = $pdo->prepare($sql);
             $stmt->execute($params);
-            $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-
-            $tauxKm = tauxKilometrique();
-            foreach ($rows as &$r) {
-                $r['montant_km'] = (float) $r['total_km'] * $tauxKm;
-            }
-            unset($r);
+            $rows = $this->calculerFrais($stmt->fetchAll(\PDO::FETCH_ASSOC), $pdo);
 
             $totaux = [
                 'nb_arbitrages'   => array_sum(array_column($rows, 'nb_arbitrages')),
@@ -525,49 +557,54 @@ class StatsJaController extends BaseController
 
         [$sql, $params] = $this->buildQuery(
             [
+                'ja.Id_JA',
                 'ja.Nom',
                 'ja.Prenom',
                 sqlGradesJa('ja') . ' AS Grade',
                 'cl.Nom AS Club',
-                'COUNT(n.Id_Nomination)             AS Arbitrages',
+                self::SQL_NB_CRA . '               AS Arbitrages',   // arbitrages CRA (indemnisés) ; club à part
                 self::SQL_NB_CLUB . '               AS ArbitragesClub',
-                self::SQL_KM . '                    AS Km',
-                self::SQL_PEAGE . '                 AS Peages',
-                self::SQL_NB_CRA . ' * :indem       AS Indemnite',
-                self::SQL_KM . ' * :taux
-                    + ' . self::SQL_PEAGE . '
-                    + ' . self::SQL_NB_CRA . ' * :indem2 AS Total',
+                self::SQL_KM . '                    AS total_km',
+                self::SQL_PEAGE . '                 AS total_peages',
+                self::SQL_NB_CRA . ' * :indem       AS total_indemnite',
+                '(r.ArbitrageCRA = 1 AND (CASE WHEN n.DateSaisie IS NOT NULL AND n.DateSaisie <> \'0000-00-00\' THEN n.Defiscalisation ELSE ja.Defiscalisation END) = 1) AS Defisc',   // choix de la rencontre si frais saisis, sinon celui de la fiche (EN21) ; club : jamais défiscalisé
+                'ja.PuissanceFiscale',
+                'ja.VehiculeElectrique',
             ],
-            ' GROUP BY ja.Id_JA, ja.Nom, ja.Prenom, ja.JA1, ja.JA2, ja.JA3, ja.JAN, ja.JAI, cl.Nom HAVING Arbitrages > 0' . self::SQL_ORDRE_JA,
+            ' GROUP BY ja.Id_JA, ja.Nom, ja.Prenom, ja.JA1, ja.JA2, ja.JA3, ja.JAN, ja.JAI, cl.Nom, Defisc, ja.PuissanceFiscale, ja.VehiculeElectrique
+              HAVING COUNT(n.Id_Nomination) > 0' . self::SQL_ORDRE_JA . ', Defisc DESC',
             $dateDebut,
             $dateFin,
-            $depts, $this->deptRencontreRequete()
+            $depts
         );
 
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
-        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        $rows = $this->calculerFrais($stmt->fetchAll(\PDO::FETCH_ASSOC), $pdo);
 
         // Filtre « Total frais » de l'écran : '0' = total nul, '1' = total > 0, sinon tous.
         $fTotal = (string) $this->request->getGet('total');
         if ($fTotal === '0' || $fTotal === '1') {
-            $rows = array_filter($rows, static fn ($r) => (round((float) $r['Total'], 2) > 0) === ($fTotal === '1'));
+            $rows = array_filter($rows, static fn ($r) => (round((float) $r['total_frais'], 2) > 0) === ($fTotal === '1'));
         }
 
         $out = fopen('php://temp', 'r+');
         fwrite($out, "\xEF\xBB\xBF");
-        fputcsv($out, ['Nom', 'Prénom', 'Grade', 'Club', 'Arbitrages', 'Arbitrages Club', 'Km', 'Montant km (€)', 'Péages (€)', 'Indemnité (€)', 'Total (€)'], ';');
-        $tauxKm = tauxKilometrique();
+        fputcsv($out, ['Nom', 'Prénom', 'Grade', 'Club', 'Défiscalisation', 'CV', 'Énergie', 'Arbitrages CRA', 'Arbitrages Club', 'Km', 'Montant km (€)', 'Péages (€)', 'Indemnité (€)', 'Total (€)'], ';');
         foreach ($rows as $r) {
+            $defisc = !empty($r['Defisc']);
             fputcsv($out, [
                 csvSafe($r['Nom']), csvSafe($r['Prenom']), csvSafe($r['Grade']), csvSafe($r['Club']),
-                $r['Arbitrages'],
-                $r['ArbitragesClub'],
-                $r['Km'],
-                number_format((float) $r['Km'] * $tauxKm, 2, ',', ''),
-                number_format((float) $r['Peages'], 2, ',', ''),
-                number_format((float) $r['Indemnite'], 2, ',', ''),
-                number_format((float) $r['Total'], 2, ',', ''),
+                ['defisc' => 'Oui', 'indemnite' => 'Oui – indemnités'][$r['Ligne']] ?? 'Non',
+                $defisc ? ($r['PuissanceFiscale'] ?? '') : '',
+                $defisc ? (!empty($r['VehiculeElectrique']) ? 'Élec.' : 'Therm.') : '',
+                $r['Ligne'] === 'indemnite' ? $r['nb_indemnites'] : ($r['nb_defisc_affiche'] ?? $r['Arbitrages']),
+                $r['Ligne'] !== '' ? $r['nb_club_affiche'] : $r['ArbitragesClub'],
+                $r['total_km'],
+                $r['montant_km'] === null ? '' : number_format((float) $r['montant_km'], 2, ',', ''),
+                number_format((float) $r['total_peages'], 2, ',', ''),
+                number_format((float) $r['total_indemnite'], 2, ',', ''),
+                number_format((float) $r['total_frais'], 2, ',', ''),
             ], ';');
         }
         rewind($out);

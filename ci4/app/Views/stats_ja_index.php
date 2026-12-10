@@ -164,15 +164,6 @@
                 <i class="bi bi-filetype-csv me-1"></i>Export CSV
             </button>
             <span class="combo-field">
-                <label for="filtre-dept-rencontre" title="Département de la salle du club recevant">Département de la rencontre</label>
-                <select id="filtre-dept-rencontre">
-                    <option value="">Tous</option>
-                    <?php foreach ($deptsActifs as $d): ?>
-                    <option value="<?= esc($d['CodeDept']) ?>"><?= esc($d['CodeDept'] . ' — ' . $d['nom']) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </span>
-            <span class="combo-field">
                 <label for="filtre-total-frais">Total frais</label>
                 <select id="filtre-total-frais">
                     <option value="">Tous</option>
@@ -187,7 +178,7 @@
                     <th data-col="Nom" class="sort-asc">Juge-Arbitre</th>
                     <th data-col="Grade">Grade</th>
                     <th data-col="Club">Club</th>
-                    <th data-col="nb_arbitrages">Arbitrages</th>
+                    <th data-col="nb_arbitrages">Arbitrages CRA</th>
                     <th data-col="nb_arbitrages_club">Arbitrages Club</th>
                     <th data-col="total_km" title="Un seul déplacement compté par jour : les rencontres suivantes du même jour n'ajoutent pas de km ni de péage">Km</th>
                     <th data-col="montant_km">Montant km (€)</th>
@@ -247,13 +238,13 @@ function renderTable() {
     });
 
     $('#stats-tbody').html(sorted.map(r => `<tr>
-        <td><strong>${escHtml(r.Nom)}</strong>&nbsp;${escHtml(r.Prenom)}</td>
+        <td><strong>${escHtml(r.Nom)}</strong>&nbsp;${escHtml(r.Prenom)}${r.Ligne === 'indemnite' ? ' <span class="badge bg-secondary-subtle text-secondary-emphasis" title="Indemnités des rencontres défiscalisées (ligne au-dessus)">Indemnités</span>' : +r.Defisc ? ` <span class="badge bg-success-subtle text-success-emphasis" title="Rencontres défiscalisées : montant km au barème fiscal">Défisc.${r.PuissanceFiscale ? ' ' + escHtml(r.PuissanceFiscale) + ' CV' : ''}${+r.VehiculeElectrique ? ' élec.' : ''}</span>` : ''}</td>
         <td>${gradeBadge(r.Grade)}</td>
         <td>${escHtml(r.Club || '–')}</td>
-        <td class="num"><strong>${r.nb_arbitrages}</strong></td>
-        <td class="num">${r.nb_arbitrages_club}</td>
+        <td class="num">${r.Ligne === 'indemnite' ? `<span class="text-muted" title="Arbitrages indemnisés (déjà comptés sur la ligne au-dessus)">${r.nb_indemnites}</span>` : r.nb_defisc_affiche !== undefined ? `<span class="text-muted" title="Arbitrages défiscalisés, comptés sur la ligne arbitrages et indemnités (en dessous)">${r.nb_defisc_affiche}</span>` : `<strong>${r.nb_arbitrages}</strong>`}</td>
+        <td class="num">${r.Ligne ? `<span class="text-muted" title="Arbitrages club, comptés sur la ligne non défiscalisée (ni défiscalisation ni indemnité)">${r.nb_club_affiche}</span>` : r.nb_arbitrages_club}</td>
         <td class="num">${parseInt(r.total_km)}</td>
-        <td class="num">${fmt2(r.montant_km)}</td>
+        <td class="num">${r.montant_km === null ? '<span class="text-danger" title="Puissance fiscale non renseignée : montant au barème inconnu">CV ?</span>' : fmt2(r.montant_km)}</td>
         <td class="num">${fmt2(r.total_peages)}</td>
         <td class="num">${fmt2(r.total_indemnite)}</td>
         <td class="num"><strong>${fmt2(r.total_frais)}</strong></td>
@@ -262,7 +253,7 @@ function renderTable() {
     // Totaux des lignes affichées (= totaux serveur quand le filtre est sur « Tous »)
     const somme = c => lignes.reduce((s, r) => s + (parseFloat(r[c]) || 0), 0);
     $('#stats-tfoot').html(`<tr>
-        <td colspan="3">Total (${lignes.length} JA)</td>
+        <td colspan="3">Total (${new Set(lignes.map(r => r.Id_JA)).size} JA)</td>
         <td class="num">${somme('nb_arbitrages')}</td>
         <td class="num">${somme('nb_arbitrages_club')}</td>
         <td class="num">${Math.round(somme('total_km'))}</td>
@@ -278,7 +269,7 @@ function chargerTableau(phase, annee) {
     // Masqué d'emblée : sans ça, une phase vide / pas commencée / en erreur laissait
     // à l'écran le tableau de la sélection précédente.
     $('#table-wrap').hide();
-    $.getJSON(`${BASE}/donnees`, { phase, annee, dept: $('#filtre-dept-rencontre').val() }).done(r => {
+    $.getJSON(`${BASE}/donnees`, { phase, annee }).done(r => {
         if (!r.ok) { nijacToast(r.msg || 'Erreur serveur.', 'danger'); return; }
         _rows = r.rows.map((row, i) => ({ ...row, _rang: i }));
         $('#table-section-title').text(`6. Arbitrages et frais par Juge-Arbitre — Phase ${phase}, saison ${annee}‑${+annee + 1}`);
@@ -527,7 +518,6 @@ function charger() {
 
 $('#btn-charger').on('click', charger);
 $('#filtre-total-frais').on('change', renderTable);
-$('#filtre-dept-rencontre').on('change', () => chargerTableau($('#filtre-phase').val(), $('#filtre-annee').val()));
 
 $('#filtre-phase, #filtre-annee').on('change', charger);
 
@@ -535,7 +525,7 @@ $('#btn-export-csv').on('click', function () {
     const phase = $('#filtre-phase').val();
     const annee = $('#filtre-annee').val();
     const total = $('#filtre-total-frais').val();
-    window.open(`${BASE}/export-csv?phase=${encodeURIComponent(phase)}&annee=${encodeURIComponent(annee)}&total=${encodeURIComponent(total)}&dept=${encodeURIComponent($('#filtre-dept-rencontre').val())}`);
+    window.open(`${BASE}/export-csv?phase=${encodeURIComponent(phase)}&annee=${encodeURIComponent(annee)}&total=${encodeURIComponent(total)}`);
 });
 
 // Chargement initial

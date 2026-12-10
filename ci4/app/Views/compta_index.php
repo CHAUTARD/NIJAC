@@ -135,8 +135,11 @@
                     </button>
                     <hr class="drop-sep">
                     <div class="drop-titre">Exportations</div>
-                    <button type="button" class="drop-item" data-action="export-defisc" title="Exporter « n° EBP ; NOM Prénom » — JA défiscalisés avec kilométrage > 0">
+                    <button type="button" class="drop-item" data-action="export-defisc" title="Rencontres CRA défiscalisées (choix de chaque rencontre) — JA avec kilométrage > 0">
                         <i class="bi bi-download"></i>Exporter Défisc. CSV
+                    </button>
+                    <button type="button" class="drop-item" data-action="export-sans-defisc" title="Rencontres CRA non défiscalisées (choix de chaque rencontre)">
+                        <i class="bi bi-download"></i>Exporter Sans défisc. CSV
                     </button>
                     <button type="button" class="drop-item" data-action="export-sans-compte" title="Exporter les JA actifs du périmètre sans n° de compte EBP et avec un total dû">
                         <i class="bi bi-download"></i>Exporter les JA sans compte EBP (CSV)
@@ -202,16 +205,16 @@
             <table id="tbl-ja">
                 <thead>
                     <tr>
+                        <th class="col-sort" style="width:145px" data-col="7">N° compte EBP <span class="sort-icon">↕</span></th>
                         <th class="col-sort th-pk" style="width:110px" data-col="8" title="Numéro de licence FFTT (= Id JA)">N° de licence <span class="sort-icon">↕</span></th>
                         <th class="col-sort" data-col="0">Nom <span class="sort-icon">↕</span></th>
                         <th class="col-sort" data-col="1">Prénom <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:110px" data-col="2" title="Qualifications JA actives : 1, 2, 3, N, I">JA Actif <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:70px" data-col="3" title="Défiscalisation demandée">Défisc. <span class="sort-icon">↕</span></th>
-                        <th class="col-sort" style="width:95px" data-col="9" title="Péages + kilomètres × taux kilométrique, nominations CRA">Total dû <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:95px" data-col="4" title="Total des kilomètres arbitrés">Km total <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:55px" data-col="5" title="Puissance fiscale (CV)">CV <span class="sort-icon">↕</span></th>
                         <th class="col-sort" style="width:85px" data-col="6">Énergie <span class="sort-icon">↕</span></th>
-                        <th class="col-sort" style="width:145px" data-col="7">N° compte EBP <span class="sort-icon">↕</span></th>
+                        <th class="col-sort" style="width:95px" data-col="9" title="Péages + kilomètres × taux kilométrique, nominations CRA">Total dû <span class="sort-icon">↕</span></th>
                     </tr>
                 </thead>
                 <tbody id="tbody-liste">
@@ -380,6 +383,7 @@ function renderListe() {
             .toggleClass('ja-inactif', !niveauxJa(l))
             .toggleClass('ja-defisc-incomplet', aRelancer)
             .append(
+            $('<td>').text(l.NumCompteEBP ?? ''),
             $('<td>').addClass('col-num').text(l.Id_JA),
             $('<td>').text(l.Nom ?? ''),
             $('<td>').text(l.Prenom ?? ''),
@@ -389,11 +393,10 @@ function renderListe() {
             $('<td>').addClass('col-center').html(def
                 ? '<span class="badge-actif">Oui</span>'
                 : '<span class="badge-inactif">Non</span>'),
-            $('<td>').addClass('col-num').text(+l.TotalDu ? fmtEuro(l.TotalDu) : ''),
             $('<td>').addClass('col-num').text(fmtKm(l.KmTotal)),
             $('<td>').addClass('col-center').text(def ? (l.PuissanceFiscale ?? '') : ''),
             $('<td>').addClass('col-center').text(def ? energie(l) : ''),
-            $('<td>').text(l.NumCompteEBP ?? '')
+            $('<td>').addClass('col-num').text(+l.TotalDu ? fmtEuro(l.TotalDu) : '')
         ).on('click', function () { selectionnerLigne($(this)); }).appendTo($body);
     });
 
@@ -476,17 +479,18 @@ $('#btn-reset-filtres').on('click', function () {
     renderListe();
 });
 
-// ── Export CSV « n° EBP ; Nom + Prénom » ─────────────────────────────────────
-function exporterDefiscCsv() {
+// ── Export CSV des frais par JA, rencontres avec (defisc = 1) ou sans (0) défiscalisation ──
+function exporterDefiscCsv(defisc) {
     const annee = $('#sel-annee').val();
-    $.get(`${COMPTA_BASE}/export-csv`, { annee })
+    $.get(`${COMPTA_BASE}/export-csv`, { annee, defisc })
         .done(function (res) {
             if (!res.ok) { toast(res.msg || 'Erreur.', false); return; }
-            if (!res.csv || res.csv.indexOf('\n') === -1) { toast('Aucun JA défiscalisé avec kilométrage à exporter.', false); return; }
-            const blob = new Blob([res.csv], { type: 'text/csv;charset=utf-8;' });
+            if (!res.csv || res.csv.indexOf('\n') === -1) { toast(defisc ? 'Aucun JA défiscalisé avec kilométrage à exporter.' : 'Aucun JA non défiscalisé à exporter.', false); return; }
+            // BOM : Excel lit alors le fichier en UTF-8 (accents) ; sans effet sur le ré-import (en-tête ignoré).
+            const blob = new Blob(['\uFEFF' + res.csv], { type: 'text/csv;charset=utf-8;' });
             const url  = URL.createObjectURL(blob);
             const a    = document.createElement('a');
-            a.href = url; a.download = `comptes_ebp_ja_${annee}.csv`; a.click();
+            a.href = url; a.download = defisc ? `defiscalisation_ja_${annee}.csv` : `sans_defiscalisation_ja_${annee}.csv`; a.click();
             URL.revokeObjectURL(url);
             toast('Export téléchargé.');
         })
@@ -517,7 +521,8 @@ $(document).on('click', function () { $('#win-menu-drop').removeClass('open'); $
 $('#win-menu-drop').on('click', '.drop-item', function () {
     const v = this.dataset.action;
     if (v === 'import-ebp')              $('#file-input-csv').val('').trigger('click');
-    else if (v === 'export-defisc')      exporterDefiscCsv();
+    else if (v === 'export-defisc')      exporterDefiscCsv(1);
+    else if (v === 'export-sans-defisc') exporterDefiscCsv(0);
     else if (v === 'export-sans-compte') exporterSansCompteCsv();
 });
 
